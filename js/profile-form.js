@@ -25,7 +25,13 @@ export function mountProfileFields(container, initial = {}) {
       ${Object.entries(HUMORES).map(([k, h]) => `
         <label class="opt" data-h="${k}"><input type="radio" name="pf-humor" value="${k}" /><span class="opt-body"><span class="emoji">${h.emoji}</span>${h.nome}${k === '5' ? '<span class="badge18">18+</span>' : ''}</span></label>`).join('')}
     </div>
-    <p class="muted" id="pf-humor-hint" style="font-size:.85rem;margin:8px 0 0"></p>`;
+    <p class="muted" id="pf-humor-hint" style="font-size:.85rem;margin:8px 0 0"></p>
+    <label>Quanto tempo de aula por dia?</label>
+    <div class="limite-pick">
+      ${[30, 45, 60].map((m) => `
+        <label class="opt"><input type="radio" name="pf-limite" value="${m}" /><span class="opt-body"><strong>${m === 60 ? '1 hora' : `${m} min`}</strong><br><small class="muted">${{ 30: 'leve', 45: 'equilibrado', 60: 'intensivo' }[m]}</small></span></label>`).join('')}
+    </div>
+    <p class="muted" style="font-size:.85rem;margin:8px 0 0">Quando o tempo do dia acaba, a aula pausa e volta amanhã. Dá para mudar depois no perfil.</p>`;
 
   const bats = {};
   container.querySelectorAll('.mini-bat').forEach((el) => {
@@ -44,6 +50,8 @@ export function mountProfileFields(container, initial = {}) {
   const persona = initial.persona || 'john';
   container.querySelector(`input[name=pf-persona][value=${persona}]`).checked = true;
   container.querySelector(`input[name=pf-humor][value="${initial.humor || 2}"]`).checked = true;
+  const lim = [30, 45, 60].includes(Number(initial.limiteMin)) ? Number(initial.limiteMin) : (initial.nome ? 60 : 30);
+  container.querySelector(`input[name=pf-limite][value="${lim}"]`).checked = true;
 
   const hints = {
     1: 'Fala com calma e corrige de forma sutil, quase sem você perceber.',
@@ -83,6 +91,7 @@ export function mountProfileFields(container, initial = {}) {
         nascimento: $('#pf-nasc').value,
         persona: container.querySelector('input[name=pf-persona]:checked').value,
         humor: Number(container.querySelector('input[name=pf-humor]:checked').value),
+        limiteMin: Number(container.querySelector('input[name=pf-limite]:checked')?.value || 30),
         idiomas: [...container.querySelectorAll('input[name=pf-lang]:checked')].map((b) => b.value).slice(0, 2),
       };
     },

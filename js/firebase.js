@@ -33,8 +33,14 @@ export {
 };
 
 export async function loadProfile(uid) {
-  const snap = await get(ref(db, `users/${uid}/profile`));
-  return snap.exists() ? snap.val() : null;
+  const [snap, lim] = await Promise.all([
+    get(ref(db, `users/${uid}/profile`)),
+    get(ref(db, `users/${uid}/limiteMin`)).catch(() => null),
+  ]);
+  if (!snap.exists()) return null;
+  const p = snap.val();
+  if (lim?.exists()) p.limiteMin = Number(lim.val());
+  return p;
 }
 
 export async function saveProfile(uid, data) {
@@ -51,6 +57,9 @@ export async function saveProfile(uid, data) {
     criadoEm: existing?.criadoEm || now,
     atualizadoEm: now,
   });
+  // Limite diário fica fora do perfil (assim funciona mesmo com as regras antigas do banco).
+  const lim = Number(data.limiteMin);
+  if ([30, 45, 60].includes(lim)) await set(ref(db, `users/${uid}/limiteMin`), lim);
 }
 
 export async function loadAllProgress(uid) {
@@ -64,6 +73,21 @@ export async function saveInterests(uid, lang, interesses) {
 
 export async function saveProgress(uid, lang, data) {
   await update(ref(db, `users/${uid}/progress/${lang}`), { ...data, atualizadoEm: Date.now() });
+}
+
+// ---------- Tempo de aula por dia ----------
+export function hojeKey(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Segundos de aula já usados hoje. */
+export async function loadUsoHoje(uid) {
+  const snap = await get(ref(db, `users/${uid}/uso/${hojeKey()}`));
+  return snap.exists() ? Number(snap.val()) || 0 : 0;
+}
+
+export async function saveUsoHoje(uid, segundos, dia = hojeKey()) {
+  await set(ref(db, `users/${uid}/uso/${dia}`), Math.max(0, Math.min(86400, Math.round(segundos))));
 }
 
 /** Mensagens de erro do Firebase em português. */

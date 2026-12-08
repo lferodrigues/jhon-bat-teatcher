@@ -11,12 +11,18 @@
 <body>
   <div class="stars"></div>
   <header class="container nav">
-    <a class="brand" href="/app">🦇 Jhon <span>Bat</span></a>
-    <nav class="nav-links">
-      <span class="muted" id="who"></span>
-      <button class="btn ghost small" id="btn-settings">⚙️ Perfil</button>
-      <button class="btn ghost small" id="btn-logout">Sair</button>
-    </nav>
+    <div class="nav-left">
+      <div class="profile-wrap">
+        <button class="avatar-btn" id="btn-profile" type="button" aria-haspopup="menu" aria-expanded="false" title="Meu perfil"><span id="avatar-ini">🦇</span></button>
+        <div class="profile-menu hidden" id="profile-menu" role="menu">
+          <div class="pm-head"><strong id="who"></strong><small class="muted" id="who-email"></small></div>
+          <div class="pm-uso"><div class="pm-uso-top"><span>Tempo de hoje</span><span id="pm-uso-txt"></span></div><div class="progress"><div id="pm-uso-bar"></div></div></div>
+          <button class="pm-item" id="btn-settings" type="button" role="menuitem">✏️ Editar perfil</button>
+          <button class="pm-item danger" id="btn-logout" type="button" role="menuitem">🚪 Sair</button>
+        </div>
+      </div>
+      <a class="brand" href="/app">🦇 Jhon <span>Bat</span></a>
+    </div>
   </header>
 
   <main class="container">
@@ -44,6 +50,7 @@
         </div>
         <div style="width:160px;height:120px" id="dash-bat"></div>
       </div>
+      <div class="card uso-card" id="uso-card"><span>⏱️</span><div style="flex:1"><div id="uso-txt"></div><div class="progress"><div id="uso-bar"></div></div></div></div>
       <div class="lang-grid" id="lang-grid"></div>
     </section>
 

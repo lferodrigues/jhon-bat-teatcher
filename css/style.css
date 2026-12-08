@@ -96,13 +96,13 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); bo
 
 /* Escolha de persona e humor */
 .persona-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.persona-pick label.opt, .humor-pick label.opt {
+.persona-pick label.opt, .humor-pick label.opt, .limite-pick label.opt {
   margin: 0; cursor: pointer; border: 2px solid var(--card-border); border-radius: 14px;
   padding: 10px; text-align: center; color: var(--text); transition: border .2s, background .2s;
 }
-.persona-pick input, .humor-pick input { display: none; }
-.persona-pick input:checked + .opt-body, .humor-pick input:checked + .opt-body { color: var(--gold); }
-.persona-pick label.opt:has(input:checked), .humor-pick label.opt:has(input:checked) { border-color: var(--gold); background: rgba(255, 209, 102, .08); }
+.persona-pick input, .humor-pick input, .limite-pick input { display: none; }
+.persona-pick input:checked + .opt-body, .humor-pick input:checked + .opt-body, .limite-pick input:checked + .opt-body { color: var(--gold); }
+.persona-pick label.opt:has(input:checked), .humor-pick label.opt:has(input:checked), .limite-pick label.opt:has(input:checked) { border-color: var(--gold); background: rgba(255, 209, 102, .08); }
 .persona-pick .mini-bat { width: 100%; height: 90px; }
 .humor-pick { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
 .humor-pick .opt-body { font-size: .78rem; }
@@ -260,7 +260,7 @@ footer { padding: 30px 0 50px; text-align: center; color: var(--muted); font-siz
 @media (max-width: 600px) {
   .nav { padding: 14px 0; }
   .nav .btn.small { padding: 7px 11px; font-size: .82rem; }
-  #who { display: none; }
+  .nav-links #who { display: none; }
   .bubble { max-width: 92%; font-size: .95rem; }
 }
 
@@ -492,3 +492,25 @@ body.speaking .bat-halo::after { border-color: rgba(255, 209, 102, .6); animatio
 .vl-row .err:empty { display: none; }
 #vl-retry { margin-top: 16px; display: block; margin-left: auto; margin-right: auto; }
 #vl-retry.hidden { display: none; }
+
+/* ---------- Botão de perfil (canto superior esquerdo) ---------- */
+.nav-left { display: flex; align-items: center; gap: 14px; }
+.profile-wrap { position: relative; }
+.avatar-btn { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--gold); background: linear-gradient(135deg, #5b3fa8, #2a1f5c); color: #fff; font: 700 1rem var(--display); cursor: pointer; display: grid; place-items: center; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+.avatar-btn:hover, .avatar-btn[aria-expanded="true"] { transform: scale(1.05); box-shadow: 0 0 0 4px rgba(255, 200, 60, .25); }
+.profile-menu { position: absolute; top: 54px; left: 0; min-width: 250px; background: #1b1540; border: 1px solid var(--card-border); border-radius: 16px; padding: 10px; z-index: 30; box-shadow: 0 16px 40px rgba(0,0,0,.5); display: flex; flex-direction: column; gap: 4px; }
+.profile-menu.hidden { display: none; }
+.pm-head { display: flex; flex-direction: column; padding: 6px 10px 10px; border-bottom: 1px solid var(--card-border); margin-bottom: 4px; }
+.pm-head small { overflow: hidden; text-overflow: ellipsis; }
+.pm-uso { padding: 6px 10px 10px; font-size: .85rem; }
+.pm-uso-top { display: flex; justify-content: space-between; margin-bottom: 6px; color: var(--muted, #b9b3d9); }
+.pm-item { text-align: left; background: none; border: 0; color: var(--text); padding: 10px; border-radius: 10px; font: 600 .95rem inherit; cursor: pointer; }
+.pm-item:hover { background: rgba(255,255,255,.07); }
+.pm-item.danger { color: #ff8a8a; }
+.limite-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.limite-pick .opt-body { text-align: center; }
+.uso-card { display: flex; align-items: center; gap: 14px; margin: 0 0 18px; padding: 14px 18px; }
+.uso-card .progress { flex: 1; }
+.uso-card.acabou { border-color: #ff8a8a; }
+svg.bat { pointer-events: none; } /* o morcego voa por cima de botões; não pode roubar o clique */
+.nav { position: relative; z-index: 20; }
