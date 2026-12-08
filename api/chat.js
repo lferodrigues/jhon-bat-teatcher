@@ -146,7 +146,7 @@ async function groqRequest(model, messages, jsonMode) {
   if (jsonMode) body.response_format = { type: 'json_object' };
   return fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${groqKey()}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${groqKey()}`, 'Content-Type': 'application/json', 'User-Agent': 'jhon-bat/1.0' },
     body: JSON.stringify(body),
   });
 }

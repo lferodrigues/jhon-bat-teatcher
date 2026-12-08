@@ -71,7 +71,7 @@ async function viaGroq(res, { text, persona, raiva }) {
     : process.env.GROQ_TTS_VOICE_JOHN || 'troy';
   const r = await fetch('https://api.groq.com/openai/v1/audio/speech', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}`, 'Content-Type': 'application/json', 'User-Agent': 'jhon-bat/1.0' },
     body: JSON.stringify({
       model: process.env.GROQ_TTS_MODEL || 'canopylabs/orpheus-v1-english',
       voice,

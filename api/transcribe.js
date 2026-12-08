@@ -23,7 +23,7 @@ export default async function handler(req, res) {
 
     const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${groqKey()}` },
+      headers: { Authorization: `Bearer ${groqKey()}`, 'User-Agent': 'jhon-bat/1.0' },
       body: form,
     });
     if (!r.ok) throw await groqError(r, 'stt');
