@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Página não encontrada — Jhon Bat 🦇</title>
+  <meta name="robots" content="noindex" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦇</text></svg>" />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/style.css" />
+  <meta name="theme-color" content="#1c1640" />
+</head>
+<body class="pagina-404">
+  <div class="stars"></div>
+  <header class="container nav">
+    <a class="brand" href="/">🦇 Jhon <span>Bat</span></a>
+  </header>
+  <main class="container erro-404">
+    <div class="erro-num" aria-hidden="true"><span>4</span><div class="erro-bat" id="bat404"></div><span>4</span></div>
+    <h1>Opa! Essa caverna está vazia.</h1>
+    <p class="muted">O John Bat voou pela cidade inteira e não achou esta página.<br>Talvez o link esteja errado ou a página mudou de lugar.</p>
+    <p class="erro-frase"><strong>“Where is the page?”</strong> <span class="muted">— Cadê a página?</span></p>
+    <div class="erro-botoes">
+      <a class="btn" href="/">🏠 Voltar para o início</a>
+      <a class="btn ghost" href="/login">🎓 Ir para as aulas</a>
+    </div>
+  </main>
+  <script type="module">
+    import { createBat, followCursor } from '/js/bat.js';
+    const bat = createBat('john');
+    document.getElementById('bat404').appendChild(bat.el);
+    bat.setMood('surpreso');
+    followCursor(bat);
+    let n = 0;
+    setInterval(() => { bat.setMood(['surpreso', 'pensativo', 'feliz'][++n % 3]); }, 2200);
+  </script>
+  <script src="/js/protege.js"></script>
+</body>
+</html>
