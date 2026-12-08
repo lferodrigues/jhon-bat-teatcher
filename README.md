@@ -1,1 +1,102 @@
-# jhon-bat-teatcher
+# 🦇 Jhon Bat — o seu professor de idiomas
+
+Plataforma de estudo de idiomas com inteligência artificial em que um morcego professor (o **John Bat** ou a **Mary Bat**) dá aulas de conversação **por voz**, explicando em português e praticando no idioma escolhido, do básico à fluência.
+
+**Idealizador:** Felipe Rodrigues · [feliperodrigues.net](https://feliperodrigues.net)
+
+## O que tem aqui
+
+- **Landing page** (`index.html`) explicando o projeto, com crédito ao idealizador.
+- **Login** com e-mail e senha, **recuperação de senha** e **login com o Google** (Firebase Authentication).
+- **Cadastro** que salva no Firebase Realtime Database: nome, sobrenome, data de nascimento, e-mail, professor (John Bat masculino ou Mary Bat feminina) e humor da IA.
+- **8 idiomas:** Inglês, Espanhol, Italiano, Coreano, Mandarim, Alemão, Latim e Russo.
+- **6 níveis** (A1 Básico 1 → C2 Fluência), cada um com lições de conversação. A proporção de português cai a cada nível (80% no A1, 0% no C2).
+- **Progresso salvo** por idioma: nível, lição, acertos, erros, raiva do professor, anotações da IA sobre seus pontos fracos e as últimas mensagens. Na próxima aula o professor continua de onde parou.
+- **Aula por voz:** você clica no 🎤, fala, e a fala é transcrita pelo Whisper da Groq. O professor responde com voz (português com voz brasileira e o idioma-alvo com voz nativa). Também dá para digitar.
+- **Morcegos animados em SVG** voando, batendo asas, piscando, mexendo a boca ao falar e mudando de expressão (sereno, feliz, pensativo, surpreso, irritado, furioso).
+- **Tempestade:** quando o professor fica muito nervoso (raiva ≥ 80), o tempo fecha, chove e relampeja com trovões.
+- **5 humores:** Calmo e sereno (correção sutil) · Paciente · Exigente · Bravo · **Pistola 🔞** (xinga em português quando você erra demais). O modo pistola só fica disponível para maiores de 18 anos, conferido pela data de nascimento no navegador e de novo no servidor.
+
+## Estrutura
+
+```
+index.html             Landing page
+login.html             Entrar / cadastro / recuperar senha / Google
+app.html               Painel de idiomas, perfil e sala de aula
+css/style.css          Visual (céu noturno, morcegos, tempestade)
+js/firebase.js         Config do Firebase + helpers de perfil/progresso
+js/bat.js              Morcegos animados + tempestade com raios e trovão
+js/voice.js            Voz do professor (TTS) e gravação do microfone
+js/curriculum.js       Idiomas, níveis, lições e humores (usado no front e na API)
+js/login.js, js/app.js, js/profile-form.js
+api/chat.js            Função serverless: prompt do professor + Groq (LLM)
+api/transcribe.js      Função serverless: Whisper da Groq (fala → texto)
+api/tts.js             Função serverless opcional: vozes ElevenLabs
+api/_lib.js            Verificação do token do Firebase e utilidades
+database.rules.json    Regras de segurança do Realtime Database
+vercel.json            Configuração da Vercel
+```
+
+Não há etapa de build: o front é HTML + JavaScript puro (módulos ES) usando o SDK do Firebase pelo CDN, e a pasta `api/` vira funções serverless na Vercel.
+
+## Segurança da chave da Groq
+
+A chave da Groq **nunca vai para o navegador**. O front chama `/api/chat` e `/api/transcribe` enviando o ID token do Firebase; a função na Vercel valida o token (assinatura do Google, emissor e projeto `john-bat`) e só então chama a Groq usando a variável de ambiente `GROQ_API_KEY`. Assim ninguém consegue usar sua cota sem estar logado.
+
+A configuração web do Firebase (`apiKey` etc.) é pública por natureza; quem protege os dados são as regras do banco.
+
+## Passo a passo para colocar no ar
+
+### 1. Firebase
+
+1. No [console do Firebase](https://console.firebase.google.com/), projeto **john-bat**:
+2. **Authentication → Sign-in method:** ative **E-mail/senha** e **Google**.
+3. **Authentication → Settings → Authorized domains:** adicione o domínio da Vercel (ex.: `jhon-bat.vercel.app`) e o seu domínio próprio, se tiver. Sem isso, o login com Google falha com `auth/unauthorized-domain`.
+4. **Realtime Database:** crie o banco (se ainda não existir) e, na aba **Regras**, cole o conteúdo de `database.rules.json` e publique. Cada usuário só lê e escreve os próprios dados em `users/{uid}`.
+5. Confira a **URL do banco** na aba Dados. Usei `https://john-bat-default-rtdb.firebaseio.com`, que é o padrão para bancos nos EUA. Se o seu banco estiver em outra região (ex.: `...europe-west1.firebasedatabase.app`), troque `databaseURL` em `js/firebase.js`.
+6. (Opcional) **Authentication → Templates:** traduza o e-mail de redefinição de senha para português.
+
+### 2. Groq
+
+Crie uma chave em [console.groq.com/keys](https://console.groq.com/keys).
+
+### 3. Vercel
+
+1. Importe o repositório `lferodrigues/jhon-bat-teatcher` na Vercel (Framework preset: **Other**, sem build command, output = raiz).
+2. Em **Settings → Environment Variables**, cadastre:
+
+| Variável | Obrigatória | Padrão | Para que serve |
+|---|---|---|---|
+| `GROQ_API_KEY` | sim | — | Chave da Groq (chat + transcrição) |
+| `FIREBASE_PROJECT_ID` | não | `john-bat` | Projeto usado para validar o login |
+| `GROQ_MODEL` | não | `llama-3.3-70b-versatile` | Modelo de conversa (ex.: `openai/gpt-oss-120b`) |
+| `GROQ_STT_MODEL` | não | `whisper-large-v3-turbo` | Modelo de transcrição (ou `whisper-large-v3`) |
+| `ELEVENLABS_API_KEY` | não | — | Liga as vozes ultra-realistas (veja abaixo) |
+| `ELEVENLABS_VOICE_JOHN` | não | `pNInz6obpgDQGcFmaJgB` | Voz masculina |
+| `ELEVENLABS_VOICE_MARY` | não | `21m00Tcm4TlvDNcAIGaX` | Voz feminina |
+| `ELEVENLABS_MODEL` | não | `eleven_multilingual_v2` | Modelo de voz multilíngue |
+
+3. Faça o deploy. Para rodar localmente: `npm i -g vercel`, `npm install`, crie `.env.local` a partir de `.env.example` e rode `vercel dev`.
+
+## Sobre as vozes (escolhas que fiz e você pode mudar)
+
+- **Padrão, sem custo:** o navegador escolhe automaticamente a voz mais natural instalada para cada idioma, dando preferência às vozes neurais ("Natural"/"Online" no Edge e Windows, "Premium"/"Enhanced"/Siri no Mac e iPhone, "Google" no Chrome) e ao gênero do professor. **O Microsoft Edge tem as vozes neurais mais realistas de graça**, então é o navegador recomendado para as aulas.
+- **Opcional, mais realista:** com `ELEVENLABS_API_KEY` configurada, as falas passam a usar o ElevenLabs (modelo multilíngue). Os IDs de voz padrão são de vozes prontas da biblioteca do ElevenLabs e são um palpite meu; troque pelos que preferir na [Voice Library](https://elevenlabs.io/voice-library). O botão "🐢 Devagar" sempre usa a voz do navegador, que permite ajustar a velocidade.
+- A Groq também tem TTS (Orpheus), mas hoje ele só cobre inglês e árabe, por isso não usei para as aulas multilíngues.
+- **Latim** não tem voz nativa em nenhum navegador; usei a voz italiana, que é a mais próxima da pronúncia eclesiástica e razoável para a clássica.
+
+## Sobre o modo Pistola 🔞
+
+É um modo de humor para adultos: quando o aluno erra demais, o professor xinga em português de forma escrachada, mas sempre ensina a forma correta em seguida. O prompt proíbe ofensas sobre raça, religião, orientação sexual, gênero, deficiência ou aparência, e ameaças. O modo exige 18+ pela data de nascimento. O quanto o modelo xinga depende do modelo escolhido em `GROQ_MODEL`; se ele estiver "educado demais", teste outro modelo da Groq.
+
+## Modelo de dados (Realtime Database)
+
+```
+users/{uid}/profile   { nome, sobrenome, nascimento, persona: "john"|"mary", humor: 1..5, email, criadoEm, atualizadoEm }
+users/{uid}/progress/{en|es|it|ko|zh|de|la|ru}
+                      { nivel: "A1".."C2", licao, acertos, erros, raiva, notas, recentes: [...], licoesConcluidas, atualizadoEm }
+```
+
+## Créditos
+
+Idealizado por **Felipe Rodrigues** — [feliperodrigues.net](https://feliperodrigues.net).

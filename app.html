@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Minhas aulas — Jhon Bat 🦇</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦇</text></svg>" />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div class="stars"></div>
+  <header class="container nav">
+    <a class="brand" href="/app">🦇 Jhon <span>Bat</span></a>
+    <nav class="nav-links">
+      <span class="muted" id="who"></span>
+      <button class="btn ghost small" id="btn-settings">⚙️ Perfil</button>
+      <button class="btn ghost small" id="btn-logout">Sair</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <p id="loading" class="muted">Carregando sua caverna...</p>
+
+    <!-- PAINEL -->
+    <section id="dashboard" class="hidden">
+      <div class="dash-head">
+        <div>
+          <h1 id="hello">Olá!</h1>
+          <p class="muted" style="margin:0">Escolha um idioma para continuar de onde parou.</p>
+        </div>
+        <div style="width:160px;height:120px" id="dash-bat"></div>
+      </div>
+      <div class="lang-grid" id="lang-grid"></div>
+    </section>
+
+    <!-- CONFIGURAÇÕES -->
+    <section id="settings" class="hidden">
+      <div class="card" style="max-width:620px;margin:0 auto">
+        <h2>Seu perfil</h2>
+        <form id="settings-form" novalidate>
+          <div id="settings-fields"></div>
+          <div style="display:flex;gap:10px;margin-top:18px">
+            <button class="btn" type="submit">Salvar</button>
+            <button class="btn ghost" type="button" id="settings-back">Voltar</button>
+          </div>
+          <div class="msg hidden"></div>
+        </form>
+      </div>
+    </section>
+
+    <!-- SALA DE AULA -->
+    <section id="classroom" class="classroom hidden">
+      <div class="card stage">
+        <div class="bat-box" id="class-bat"></div>
+        <div class="info">
+          <h3 id="teacher-name" style="margin:0">John Bat</h3>
+          <div class="muted" id="teacher-humor"></div>
+        </div>
+        <div class="anger-meter" title="Nível de paciência do professor">
+          <div class="muted" style="font-size:.8rem;margin-bottom:4px;display:flex;justify-content:space-between"><span>😌 paciência</span><span>🤬 raiva</span></div>
+          <div class="bar"><div id="anger-bar"></div></div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:18px">
+          <button class="btn ghost small" id="btn-repeat">🔁 Repetir</button>
+          <button class="btn ghost small" id="btn-slow">🐢 Devagar</button>
+          <button class="btn ghost small" id="btn-mute">🔊 Som</button>
+        </div>
+        <p class="muted" style="font-size:.8rem;text-align:center;margin-top:16px">Acertos: <strong id="stat-ok">0</strong> · Erros: <strong id="stat-bad">0</strong></p>
+        <button class="btn ghost small" id="btn-leave" style="margin-top:auto">⬅ Voltar ao painel</button>
+      </div>
+      <div class="card chat">
+        <div class="toolbar">
+          <div>
+            <div class="lesson-title" id="lesson-title"></div>
+            <div class="muted" style="font-size:.85rem" id="lesson-sub"></div>
+          </div>
+          <button class="btn small hidden" id="btn-next">Próxima lição ▶</button>
+        </div>
+        <div class="progress" style="margin-top:0"><div id="lesson-progress"></div></div>
+        <div class="log" id="log" aria-live="polite"></div>
+        <form class="composer" id="composer">
+          <button class="mic" type="button" id="mic" title="Clique para falar e clique de novo para enviar">🎤</button>
+          <input id="text" placeholder="Fale no microfone ou digite aqui..." autocomplete="off" maxlength="500" />
+          <button class="btn" type="submit">Enviar</button>
+        </form>
+        <p class="muted" style="font-size:.78rem;margin:8px 0 0">Dica: clique no 🎤, fale e clique de novo para enviar. Você pode perguntar em português a qualquer momento.</p>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
