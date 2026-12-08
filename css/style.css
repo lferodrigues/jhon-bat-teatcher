@@ -467,3 +467,24 @@ body.speaking .bat-halo::after { border-color: rgba(255, 209, 102, .6); animatio
 .voice-engine:empty { display: none; }
 .voice-engine.good { color: #86efac; background: rgba(34, 197, 94, .12); }
 .voice-engine.warn { color: #fcd34d; background: rgba(251, 191, 36, .12); }
+
+/* Tela de carregamento das vozes */
+.voice-loader { min-height: calc(100svh - 120px); display: grid; place-items: center; padding: 20px 0; }
+.vl-card { width: min(460px, 100%); text-align: center; padding: 26px 22px; border-radius: 28px; background: rgba(255, 255, 255, .05); border: 1px solid var(--card-border); }
+.vl-bat { width: 200px; height: 150px; margin: 0 auto; }
+.vl-card h2 { margin: 6px 0 4px; font-family: var(--display); }
+.vl-card > p { font-size: .9rem; margin: 0 0 18px; }
+.vl-rows { display: grid; gap: 12px; text-align: left; }
+.vl-row { display: grid; grid-template-columns: 34px 1fr 52px; align-items: center; gap: 10px; }
+.vl-row .flag-img { width: 34px; }
+.vl-row .name { font-size: .9rem; margin-bottom: 4px; }
+.vl-row .bar { height: 8px; border-radius: 999px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.vl-row .bar i { display: block; height: 100%; width: 0; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--gold)); transition: width .3s; }
+.vl-row .st { font-size: .82rem; text-align: right; color: var(--muted); }
+.vl-row.ok .st { color: #86efac; }
+.vl-row.ok .bar i { width: 100% !important; background: #22c55e; }
+.vl-row.bad .st { color: #fca5a5; }
+.vl-total { display: flex; align-items: center; gap: 10px; margin-top: 18px; }
+.vl-total .progress { flex: 1; margin: 0; }
+.vl-total span { font-weight: 700; min-width: 44px; text-align: right; }
+#vl-skip { margin-top: 16px; }

@@ -3,8 +3,8 @@ import {
 } from './firebase.js';
 import { LANGUAGES, LEVELS, HUMORES, levelIndex, idade, flagImg } from './curriculum.js';
 import { createBat, followCursor, moodFromAnger, setStorm } from './bat.js';
-import { speakSegments, stopSpeaking, Recorder, blobToBase64, splitText } from './voice.js';
-import { warmup as warmupVoices, status as voiceStatus, prefetch as prefetchVoice } from './piper-voice.js';
+import { speakSegments, stopSpeaking, Recorder, blobToBase64, splitText, SpeechListener } from './voice.js';
+import { warmup as warmupVoices, status as voiceStatus, prefetch as prefetchVoice, prepare as prepareVoices } from './piper-voice.js';
 import { mountProfileFields } from './profile-form.js';
 
 const $ = (s) => document.querySelector(s);
@@ -25,6 +25,16 @@ const state = {
 let classBat = null;
 let dashBat = null;
 const recorder = new Recorder();
+const listener = new SpeechListener();
+let useWebSpeech = SpeechListener.supported() && localStorage.getItem('jb-webspeech') !== '0';
+const isListening = () => recorder.recording || listener.active;
+function stopListeningNow() {
+  call.speechId++;
+  listener.abort();
+  listener.abort();
+  if (recorder.recording) recorder.stop();
+  call.listening = false;
+}
 
 // Frase que o professor pediu para o aluno falar no último turno.
 function ultimaFraseAlvo(recentes = []) {
@@ -37,7 +47,7 @@ function ultimaFraseAlvo(recentes = []) {
 
 // ---------- Navegação ----------
 function show(id) {
-  ['dashboard', 'settings', 'classroom', 'loading'].forEach((s) => $('#' + s).classList.toggle('hidden', s !== id));
+  ['dashboard', 'settings', 'classroom', 'loading', 'voice-loader'].forEach((s) => $('#' + s).classList.toggle('hidden', s !== id));
   document.body.classList.toggle('in-call', id === 'classroom');
   if (id !== 'classroom') { stopSpeaking(); setStorm(false); endCall(); }
 }
@@ -339,10 +349,49 @@ function afterSpeech(id) {
   else { setStatus(ouvidos()); setMicState('closed'); }
 }
 
+// Reconhecimento do próprio navegador: o texto sai na hora, sem enviar áudio.
+function startWebSpeech(auto) {
+  const naAula = state.mode === 'aula' && !!state.lastPhrase && !$('#phrase-card').classList.contains('hidden');
+  const lang = naAula ? LANGUAGES[state.lang].voz : 'pt-BR';
+  const phrase = $('#pc-alvo').dataset.text || '';
+  try {
+    listener.start(lang, {
+      onInterim: (t) => {
+        $('#bat-halo').style.setProperty('--lvl', '0.6');
+        if (phrase) {
+          call.fill = Math.min(96, (t.length / phrase.length) * 100);
+          $('#pc-alvo').style.setProperty('--fill', call.fill.toFixed(1) + '%');
+        }
+        setStatus(`“${t.slice(-60)}”`);
+      },
+      onFinal: (t) => { call.listening = false; setMicState('wait'); send(t); },
+      onNoSpeech: () => { call.listening = false; setMicState('closed'); setStatus('Toque no 🎤 quando quiser falar'); },
+      onError: (err) => {
+        call.listening = false;
+        console.warn('Reconhecimento do navegador falhou:', err);
+        if (['not-allowed', 'service-not-allowed', 'network', 'language-not-supported', 'audio-capture'].includes(err)) {
+          useWebSpeech = false; // passa a usar gravação + Whisper
+          if (err !== 'not-allowed') return startListening(auto);
+        }
+        setMicState('closed');
+        setStatus('Toque no 🎤 para falar ou use o 💬');
+        if (!auto && err === 'not-allowed') toast('Não consegui acessar o microfone. Verifique a permissão do navegador.');
+      },
+    });
+    call.listening = true;
+    setMicState('open');
+    setStatus(ouvidos());
+  } catch (e) {
+    useWebSpeech = false;
+    startListening(auto);
+  }
+}
+
 async function startListening(auto = false) {
-  if (recorder.recording || state.busy) return;
+  if (isListening() || state.busy) return;
   call.speechId++;
   stopSpeaking();
+  if (useWebSpeech) return startWebSpeech(auto);
   try {
     await recorder.start({
       maxWait: 15000,
@@ -364,7 +413,7 @@ async function speak(falas, slow = false) {
   state.lastSegments = falas;
   const id = ++call.speechId;
   if (state.muted) { setTimeout(() => afterSpeech(id), 0); return; }
-  if (recorder.recording) { await recorder.stop(); call.listening = false; }
+  if (isListening()) { listener.abort(); if (recorder.recording) await recorder.stop(); call.listening = false; }
   setMicState('wait');
   setStatus(`${teacherName()} está falando...`);
   try {
@@ -514,7 +563,7 @@ function liveSpeaker() {
       for (const t of splitText(f.texto.replace(/[*_#`]/g, ''))) prefetchVoice(t, code, state.profile.persona);
       if (!started) {
         started = true;
-        if (recorder.recording) { recorder.stop(); call.listening = false; }
+        if (isListening()) { listener.abort(); if (recorder.recording) recorder.stop(); call.listening = false; }
         setMicState('wait');
         setStatus(`${teacherName()} está falando...`);
       }
@@ -533,7 +582,7 @@ async function send(message) {
   state.busy = true;
   setComposer(false);
   const isSystem = message.startsWith('__');
-  if (recorder.recording) { call.speechId++; recorder.stop(); call.listening = false; }
+  if (isListening()) stopListeningNow();
   if (!isSystem) addBubble('me', esc(message));
   const typing = addBubble('typing', `${teacherName()} está pensando... 🦇`);
   setStatus('Pensando... 🦇');
@@ -649,7 +698,7 @@ function completeLesson(p) {
 function setComposer(on) {
   $('#text').disabled = !on;
   $('#composer button[type=submit]').disabled = !on;
-  $('#mic').disabled = !on && !recorder.recording;
+  $('#mic').disabled = !on && !isListening();
 }
 
 // Composer
@@ -664,6 +713,7 @@ $('#composer').addEventListener('submit', (e) => {
 
 if (!Recorder.supported()) $('#mic').classList.add('hidden');
 $('#mic').addEventListener('click', () => {
+  if (listener.active) return listener.stop();
   if (recorder.recording) return finishListening();
   if (state.busy) return;
   startListening(false);
@@ -758,6 +808,51 @@ window.addEventListener('jb-voice-progress', (e) => {
   el.textContent = `🎧 Baixando a voz humanizada: ${avg}% (só na primeira vez, depois fica salva)`;
 });
 
+// ---------- Tela de carregamento: baixa todas as vozes antes de entrar ----------
+async function loadVoicesScreen() {
+  const persona = state.profile.persona;
+  const langs = ['pt', ...Object.values(state.profile.idiomas || {})];
+  const rows = {};
+  const pcts = {};
+  $('#vl-rows').innerHTML = '';
+  const bat = createBat(persona);
+  $('#vl-bat').innerHTML = '';
+  $('#vl-bat').appendChild(bat.el);
+  bat.setMood('feliz');
+  for (const l of [...new Set(langs)]) {
+    const nome = l === 'pt' ? 'Português (explicações)' : LANGUAGES[l].nome;
+    const flag = l === 'pt' ? '<img class="flag-img" src="/img/flags/br.svg" alt="" width="34" height="26" />' : flagImg(l);
+    const row = document.createElement('div');
+    row.className = 'vl-row';
+    row.innerHTML = `${flag}<div><div class="name">${esc(nome)}</div><div class="bar"><i></i></div></div><span class="st">0%</span>`;
+    $('#vl-rows').appendChild(row);
+    rows[l] = row;
+  }
+  const update = (lang, info) => {
+    const row = rows[lang];
+    if (!row) return;
+    row.classList.toggle('ok', info.state === 'ready' || info.state === 'none');
+    row.classList.toggle('bad', info.state === 'broken');
+    if (info.state === 'loading') { pcts[lang] = info.pct || 0; row.querySelector('.st').textContent = `${pcts[lang]}%`; row.querySelector('.bar i').style.width = `${pcts[lang]}%`; }
+    if (info.state === 'ready') { pcts[lang] = 100; row.querySelector('.st').textContent = '✓ pronta'; }
+    if (info.state === 'none') { pcts[lang] = 100; row.querySelector('.st').textContent = '✓ navegador'; row.title = 'Não existe voz humanizada grátis com esse gênero nesse idioma'; }
+    if (info.state === 'broken') { pcts[lang] = 100; row.querySelector('.st').textContent = '✗ falhou'; row.title = info.error || ''; }
+    const vals = Object.keys(rows).map((k) => pcts[k] || 0);
+    const total = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
+    $('#vl-bar').style.width = total + '%';
+    $('#vl-pct').textContent = total + '%';
+    if (total > 0 && total < 100) $('#vl-title').textContent = 'Baixando as vozes 🎧';
+  };
+  show('voice-loader');
+  const skip = new Promise((resolve) => {
+    setTimeout(() => $('#vl-skip').classList.remove('hidden'), 15000);
+    $('#vl-skip').onclick = resolve;
+  });
+  await Promise.race([prepareVoices(langs, persona, update), skip]);
+  $('#vl-title').textContent = 'Vozes prontas! 🦇';
+  await new Promise((r) => setTimeout(r, 400));
+}
+
 // ---------- Início ----------
 onAuthStateChanged(auth, async (user) => {
   if (!user) return location.replace('/login');
@@ -767,6 +862,7 @@ onAuthStateChanged(auth, async (user) => {
     if (!profile) return location.replace('/login#cadastro');
     state.profile = profile;
     state.progress = await loadAllProgress(user.uid);
+    await loadVoicesScreen();
     renderDashboard();
     // Logo após o cadastro, o professor já puxa a entrevista do primeiro idioma escolhido.
     if (new URLSearchParams(location.search).has('boasvindas')) {
