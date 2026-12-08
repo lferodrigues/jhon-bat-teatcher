@@ -354,7 +354,16 @@ function setMicState(kind) {
   const el = $('#mic-state');
   el.dataset.state = kind;
   el.querySelector('span').textContent = { open: 'Microfone aberto', closed: 'Microfone fechado', wait: 'Aguarde...' }[kind];
-  $('#mic').classList.toggle('rec', kind === 'open');
+  const mic = $('#mic');
+  const ouvindo = kind === 'open';
+  if (mic.classList.contains('rec') !== ouvindo || !mic.dataset.pronto) {
+    mic.dataset.pronto = '1';
+    mic.classList.toggle('rec', ouvindo);
+    // Ouvindo: o botão vira "parar" (quadradinho) e, ao tocar, encerra e envia o que você falou.
+    mic.innerHTML = ouvindo ? '<span class="stop-ico" aria-hidden="true"></span>' : '🎤';
+    mic.title = ouvindo ? 'Parar e enviar' : 'Falar';
+    mic.setAttribute('aria-label', mic.title);
+  }
   $('#bat-halo').classList.toggle('listening', kind === 'open');
   if (kind === 'open') yourTurn(true);
   else if ($('.call').classList.contains('your-turn')) yourTurn(false);
