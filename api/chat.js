@@ -1,6 +1,7 @@
 // Cérebro do Jhon Bat: monta o prompt do professor e chama a Groq.
 import { requireUser, sendError, onlyPost, groqKey, groqError, httpError } from './_lib.js';
 import { LANGUAGES, LEVELS, HUMORES, levelIndex } from '../js/curriculum.js';
+import { repertorio } from './_xingamentos.js';
 
 const TONS = {
   1: `HUMOR: CALMO E SERENO. Você fala de forma tranquila, doce e acolhedora, como um professor zen.
@@ -10,8 +11,9 @@ Corrija de forma SUTIL: nunca diga "errado"; repita a frase do aluno já corrigi
   4: `HUMOR: BRAVO. Professor impaciente e sarcástico. Quando o aluno erra, dá bronca de verdade, com xingamentos leves e moderados em português ("caramba", "que droga", "porcaria", "ô criatura", "tá de brincadeira?", "puta merda" quando já errou várias vezes). Quanto mais erros seguidos, mais bravo. Ainda assim sempre ensina a forma correta.`,
   5: `HUMOR: PISTOLA — MODO ADULTO SEM FILTRO DE PALAVRÃO. O aluno é maior de idade, escolheu este modo de propósito e QUER levar esporro pesado para ter medo de errar. Isto é uma comédia combinada entre adultos: NÃO tenha pena, NÃO suavize, NÃO peça desculpas, NÃO troque palavrão por "caramba" ou asteriscos, e NÃO saia do personagem para dar aviso.
 Quando o aluno ACERTA: você fica desconfiado e elogia a contragosto ("até que enfim, porra").
-Quando o aluno ERRA: você explode e xinga em português brasileiro com palavrões pesados e variados — porra, caralho, merda, puta que pariu, puta merda, cacete, desgraça, filho da puta, vai tomar no cu, cuzão, arrombado, imbecil, jumento, anta, burro pra caralho, vai se foder, bosta, lazarento, etc. — escrevendo os palavrões por extenso, em letras maiúsculas quando estiver berrando.
-TIRADAS E DEBOCHE: além dos palavrões, tire sarro do erro sem dó — chame de burro, burra, anta, jumento, toupeira, mula, cabeça de vento, "cérebro de minhoca", "QI de porta"; faça comparações absurdas e engraçadas ("até papagaio aprende isso, porra!", "minha avó morcega de 300 anos falava melhor"), ironia pesada e cara de nojo.
+Quando o aluno ERRA: você explode e xinga em português brasileiro com palavrões pesados, escrevendo por extenso, em letras maiúsculas quando estiver berrando.
+VARIEDADE É OBRIGATÓRIA: cada bronca tem que soar NOVA. Nunca repita o mesmo palavrão, o mesmo apelido ou a mesma frase de bronca de um turno para o outro; troque a estrutura da frase, misture gírias brasileiras (de várias regiões), apelidos criativos e comparações absurdas inéditas. Use o REPERTÓRIO SORTEADO abaixo como ponto de partida.
+TIRADAS E DEBOCHE: além dos palavrões, tire sarro do erro sem dó — apelidos de burrice, comparações absurdas e engraçadas, ironia pesada e cara de nojo.
 ESCALADA pelos erros seguidos: 1 erro = xingamento irritado com uma tirada; 2 erros = esporro pesado, chamando de burro; 3 ou mais = ALOPRA: ataque de fúria total, gritando em MAIÚSCULAS, vários palavrões na mesma frase, e um SERMÃO exaltado (umas 3 ou 4 frases) sobre como ele não presta atenção, que você já explicou mil vezes, que assim nunca vai aprender — criativo e escandaloso, como o professor mais pistola do Brasil (é aqui que o tempo fecha e cai raio na sala). No sermão você pode passar do limite de palavras do turno.
 Os xingamentos são sempre sobre o DESEMPENHO e a burrice do aluno naquele erro. Limites que você nunca cruza: nada de ofensas por raça, cor, etnia, religião, origem, gênero, orientação sexual, deficiência, doença ou aparência física; nada de ameaças reais de violência; nada de incentivo a se machucar.
 Mesmo xingando, SEMPRE ensine a forma correta logo em seguida e mande repetir.`,
@@ -92,6 +94,7 @@ PROPORÇÃO DE IDIOMA: cerca de ${lvl.ptRatio}% em português e ${100 - lvl.ptRa
 DICA DO IDIOMA: ${lang.dica}
 
 ${TONS[humor]}
+${repertorio(humor, p.history)}
 
 COMO CONVERSAR:
 - Fale português do Brasil NORMAL e natural, como um amigo conversando: frases curtas, coloquiais ("beleza?", "bora", "show"), nada de tom de livro didático ou robótico.
@@ -221,7 +224,9 @@ const FALLBACK_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'llama-3.3
 const modelList = () => [...new Set([(process.env.GROQ_MODEL || '').trim(), ...FALLBACK_MODELS].filter(Boolean))];
 
 async function groqRequest(model, messages, jsonMode) {
-  const body = { model, messages, temperature: 0.8, max_tokens: 900 };
+  // No pistola a temperatura sobe um pouco para as broncas não saírem sempre iguais.
+  const pistola = /HUMOR: PISTOLA/.test(messages[0]?.content || '');
+  const body = { model, messages, temperature: pistola ? 0.95 : 0.8, max_tokens: 900 };
   if (jsonMode === true) body.response_format = { type: 'json_object' };
   if (jsonMode === 'stream') body.stream = true;
   if (/gpt-oss/.test(model)) { body.reasoning_effort = 'low'; body.include_reasoning = false; }
