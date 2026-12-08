@@ -184,7 +184,56 @@ async function readBlob(url) {
     return void 0;
   }
 }
+// [Jhon Bat] download em partes paralelas (bem mais rápido em conexões que limitam cada conexão).
+const PARTS = 6;
 async function fetchBlob(url, callback) {
+  if (url.endsWith(".onnx")) {
+    try {
+      const blob = await fetchParallel(url, callback);
+      if (blob) return blob;
+    } catch (e) {
+      console.warn("Piper: download em partes falhou, baixando inteiro", e);
+    }
+  }
+  return fetchSingle(url, callback);
+}
+async function fetchParallel(url, callback) {
+  const head = await fetch(url, { method: "HEAD" });
+  const total = +(head.headers.get("Content-Length") ?? 0);
+  if (!head.ok || total < 4e6) return null;
+  const finalUrl = head.url || url;
+  const size = Math.ceil(total / PARTS);
+  const loaded = new Array(PARTS).fill(0);
+  const report = () => callback == null ? void 0 : callback({ url, total, loaded: loaded.reduce((a, b) => a + b, 0) });
+  const part = async (i) => {
+    const start = i * size;
+    const end = Math.min(total, start + size) - 1;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const res = await fetch(finalUrl, { headers: { Range: `bytes=${start}-${end}` } });
+        if (res.status !== 206) throw new Error(`sem suporte a partes (HTTP ${res.status})`);
+        const reader = res.body.getReader();
+        const chunks = [];
+        loaded[i] = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          loaded[i] += value.length;
+          report();
+        }
+        const blob = new Blob(chunks);
+        if (blob.size !== end - start + 1) throw new Error(`parte ${i} incompleta`);
+        return blob;
+      } catch (e) {
+        if (attempt === 2 || /sem suporte/.test(e.message)) throw e;
+      }
+    }
+  };
+  const parts = await Promise.all(Array.from({ length: PARTS }, (_, i) => part(i)));
+  return new Blob(parts);
+}
+async function fetchSingle(url, callback) {
   var _a;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status} ao baixar ${url.split("/").at(-1)}`);
@@ -537,6 +586,7 @@ export {
   TtsSession,
   WASM_BASE,
   download,
+  fetchBlob,
   flush,
   predict,
   remove,

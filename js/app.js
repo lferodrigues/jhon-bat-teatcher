@@ -409,7 +409,7 @@ function showEngine(kind, code) {
     el.textContent = `🤖 Voz do navegador (${nomeLang}): sem voz humanizada ${state.profile.persona === 'mary' ? 'feminina' : 'masculina'} grátis`;
     el.title = '';
   } else {
-    el.textContent = `🤖 Voz do navegador (${nomeLang}): a humanizada ainda está carregando`;
+    el.textContent = `🤖 Voz do navegador por enquanto (${nomeLang}): baixando a humanizada${st.pct ? ` ${st.pct}%` : ''}`;
     el.title = '';
   }
 }
@@ -420,7 +420,7 @@ function openClass(lang) {
   const p = prog(lang);
   p.raiva = Math.max(0, (p.raiva || 0) - 30); // o morcego descansou desde a última aula
   state.progress[lang] = p;
-  warmupVoices(['pt', lang], state.profile.persona); // baixa as vozes enquanto a IA pensa
+  warmupVoices(['pt', lang], state.profile.persona, true); // baixa já as vozes desta aula
 
   $('#class-bat').innerHTML = '';
   classBat = createBat(state.profile.persona);
@@ -667,13 +667,15 @@ window.addEventListener('jb-voice-progress', (e) => {
   const el = $('#voice-status');
   if (!voiceLoads.size) {
     el.classList.add('hidden');
-    if ($('#call-status').textContent.startsWith('🎧')) setStatus(state.busy ? 'Pensando... 🦇' : ouvidos());
+    if (e.detail.ready) {
+      const eng = $('#voice-engine');
+      if (eng.classList.contains('warn')) { eng.className = 'voice-engine good'; eng.textContent = '🎙️ Voz humanizada pronta! Entra na próxima fala.'; }
+    }
     return;
   }
   const avg = Math.round([...voiceLoads.values()].reduce((a, b) => a + b, 0) / voiceLoads.size);
   el.classList.remove('hidden');
   el.textContent = `🎧 Baixando a voz humanizada: ${avg}% (só na primeira vez, depois fica salva)`;
-  setStatus(`🎧 Baixando a voz humanizada: ${avg}%`);
 });
 
 // ---------- Início ----------

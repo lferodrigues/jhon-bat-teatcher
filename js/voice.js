@@ -180,7 +180,7 @@ export async function speakSegments(segments, opts) {
   });
   // Voz Piper no navegador: gera a próxima frase enquanto a atual toca.
   const piperFor = (c) => {
-    if (!c.piper) c.piper = piperSynth(c.text, c.code, opts.persona, opts.waitVoice ?? 120000);
+    if (!c.piper) c.piper = piperSynth(c.text, c.code, opts.persona, opts.waitVoice ?? 0);
     return c.piper;
   };
 
