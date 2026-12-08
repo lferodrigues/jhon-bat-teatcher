@@ -593,3 +593,6 @@ body.thinking .bat-halo::before {
 @keyframes pensa-gira { to { transform: rotate(360deg); } }
 @keyframes pensa-bob { 50% { transform: translateY(-6px) rotate(-3deg); } }
 @keyframes pensa-pisca { 0% { clip-path: inset(0 66% 0 0); } 100% { clip-path: inset(0 -1% 0 0); } }
+
+/* Microfone ouvindo: botão de parar (verde, para não confundir com o vermelho de desligar) */
+.round.mic .stop-ico { display: block; width: 24px; height: 24px; border-radius: 5px; background: #fff; }
