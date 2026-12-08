@@ -345,6 +345,31 @@ function karaokeTick(level) {
   $('#pc-alvo').style.setProperty('--fill', call.fill.toFixed(1) + '%');
 }
 
+// ---------- Sua fala ao vivo (karaokê) ----------
+const normaliza = (w) => w.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}']/gu, '');
+/** Mostra o que o aluno está falando, palavra por palavra; as que batem com a frase ficam verdes. */
+function aoVivo(texto, frase = '') {
+  const el = $('#ao-vivo');
+  if (!texto) { el.classList.add('hidden'); el.innerHTML = ''; el.dataset.n = '0'; return 0; }
+  const alvo = frase.split(/\s+/).map(normaliza).filter(Boolean);
+  const resto = [...alvo];
+  const palavras = texto.trim().split(/\s+/);
+  const antes = Number(el.dataset.n || 0);
+  let certas = 0;
+  el.innerHTML = palavras.map((w, i) => {
+    let cls = '';
+    if (alvo.length) {
+      const k = resto.indexOf(normaliza(w));
+      if (k >= 0) { resto.splice(k, 1); certas++; cls = 'ok'; } else cls = 'fora';
+    }
+    if (i >= antes) cls += ' novo';
+    return `<span class="${cls.trim()}">${esc(w)}</span>`;
+  }).join(' ');
+  el.dataset.n = String(palavras.length);
+  el.classList.remove('hidden');
+  return alvo.length ? certas / alvo.length : 0;
+}
+
 // ---------- Chamada de voz ----------
 const call = { timer: null, start: 0, listening: false, auto: true, speechId: 0 };
 
@@ -393,6 +418,7 @@ function startCall() {
 
 function endCall() {
   pensando(false);
+  aoVivo('');
   clearInterval(call.timer);
   call.timer = null;
   if (call.usoTimer) { clearInterval(call.usoTimer); call.usoTimer = null; salvaUso(); }
@@ -441,11 +467,13 @@ function startWebSpeech(auto) {
     listener.start(lang, {
       onInterim: (t) => {
         $('#bat-halo').style.setProperty('--lvl', '0.6');
+        const acerto = aoVivo(t, phrase);
         if (phrase) {
-          call.fill = Math.min(96, (t.length / phrase.length) * 100);
+          // A frase do cartão enche conforme você fala, e mais ainda com as palavras certas.
+          call.fill = Math.min(96, Math.max(acerto * 100, Math.min(40, (t.length / phrase.length) * 40)));
           $('#pc-alvo').style.setProperty('--fill', call.fill.toFixed(1) + '%');
         }
-        setStatus(`“${t.slice(-60)}”`);
+        setStatus('Ouvindo você... 👂');
       },
       onFinal: (t) => { call.listening = false; setMicState('wait'); send(t); },
       onNoSpeech: () => { call.listening = false; setMicState('closed'); setStatus('Toque no 🎤 quando quiser falar'); },
@@ -474,6 +502,7 @@ async function startListening(auto = false) {
   if (isListening() || state.busy) return;
   call.speechId++;
   stopSpeaking();
+  aoVivo('');
   if (useWebSpeech) return startWebSpeech(auto);
   try {
     await recorder.start({
@@ -515,7 +544,7 @@ function voiceOpts(slow) {
     slow,
     getToken: () => state.user.getIdToken(),
     onTalk: (on) => {
-      if (on) pensando(false);
+      if (on) { pensando(false); aoVivo(''); }
       if (on && call.t0) { console.info('Jhon Bat: começou a falar em', Math.round(performance.now() - call.t0), 'ms'); call.t0 = 0; }
       classBat?.talk(on); document.body.classList.toggle('speaking', on);
     },
