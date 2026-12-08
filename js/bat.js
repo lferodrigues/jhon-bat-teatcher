@@ -142,7 +142,8 @@ function ensureStorm() {
   stormEl.className = 'storm';
   stormEl.setAttribute('aria-hidden', 'true');
   stormEl.innerHTML = `<div class="darken"></div><div class="clouds"></div><div class="rain"></div>
-    <svg class="bolt" viewBox="0 0 60 300"><path d="M34 0 L10 130 L30 130 L6 300 L52 110 L30 110 L48 0 Z" fill="#eef2ff"/></svg>
+    <svg class="bolt" viewBox="0 0 120 600" preserveAspectRatio="none"><path d="M70 0 L52 120 L66 122 L38 250 L56 252 L22 400 L40 402 L8 600 L62 380 L44 378 L80 230 L62 228 L92 100 L76 98 L90 0 Z M56 252 L96 330 L70 300 Z M40 402 L84 470 L58 440 Z"/></svg>
+    <svg class="bolt b2" viewBox="0 0 120 600" preserveAspectRatio="none"><path d="M60 0 L44 140 L60 142 L30 300 L50 302 L14 600 L70 280 L52 278 L78 120 L62 118 L76 0 Z M50 302 L92 380 L66 350 Z"/></svg>
     <div class="flash"></div>`;
   document.body.appendChild(stormEl);
   return stormEl;
@@ -178,12 +179,18 @@ function thunder(intensity = 1) {
 export function strike(intensity = 1) {
   const s = ensureStorm();
   const flash = s.querySelector('.flash');
-  const bolt = s.querySelector('.bolt');
-  bolt.style.left = 10 + Math.random() * 75 + 'vw';
-  bolt.style.transform = `rotate(${Math.random() * 20 - 10}deg)`;
-  flash.classList.remove('go'); bolt.classList.remove('go');
+  // Dois raios, um de cada lado da tela, atravessando de cima a baixo.
+  const [b1, b2] = s.querySelectorAll('.bolt');
+  const esq = Math.random() < 0.5;
+  b1.style.left = (esq ? 2 + Math.random() * 22 : 62 + Math.random() * 26) + 'vw';
+  b1.style.transform = `rotate(${Math.random() * 14 - 7}deg)`;
+  b2.style.left = (esq ? 64 + Math.random() * 24 : 4 + Math.random() * 20) + 'vw';
+  b2.style.transform = `rotate(${Math.random() * 14 - 7}deg) scaleX(${Math.random() < .5 ? -1 : 1})`;
+  const dois = Math.random() < 0.7;
+  flash.classList.remove('go'); b1.classList.remove('go'); b2.classList.remove('go');
   void flash.offsetWidth;
-  flash.classList.add('go'); bolt.classList.add('go');
+  flash.classList.add('go'); b1.classList.add('go');
+  if (dois) setTimeout(() => b2.classList.add('go'), 90);
   setTimeout(() => thunder(intensity), 150 + Math.random() * 500);
 }
 

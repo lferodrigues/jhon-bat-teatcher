@@ -514,3 +514,53 @@ body.speaking .bat-halo::after { border-color: rgba(255, 209, 102, .6); animatio
 .uso-card.acabou { border-color: #ff8a8a; }
 svg.bat { pointer-events: none; } /* o morcego voa por cima de botões; não pode roubar o clique */
 .nav { position: relative; z-index: 20; }
+
+/* ===================== AULA NO COMPUTADOR: tela cheia, coluna única no centro ===================== */
+@media (min-width: 1000px) {
+  body.in-call { background: radial-gradient(ellipse at 50% 30%, #1d1b4a 0%, #11122e 45%, #0a0b1f 100%); }
+  body.in-call .stars { opacity: .5; }
+  body.in-call main.container { position: relative; z-index: 3; }
+  .classroom { position: relative; flex-direction: column; align-items: center; justify-content: flex-start; gap: 6px; padding: 12px 24px 14px; height: 100svh; min-height: 0; overflow: hidden; }
+  .classroom > .call { display: contents; }
+  .call::before { position: fixed; inset: 0; z-index: -1; }
+  .classroom > .call > *, .classroom > .transcript { width: 100%; max-width: 620px; }
+  .call-top { order: 1; max-width: 360px !important; }
+  .call-sub { order: 2; }
+  .call-lesson { order: 3; }
+  .call-lesson .progress { margin-top: 4px; }
+  .call-lesson .muted { display: none; }
+  .call-top { margin-bottom: -6px; }
+  .phrase-card { padding-top: 14px !important; padding-bottom: 12px !important; }
+  .phrase-card .pc-alvo { font-size: clamp(1.5rem, 3.2vh, 2rem) !important; }
+  .voice-engine { margin-top: 2px; }
+  .mic-state { margin: -2px 0 -4px; }
+  .transcript .composer { margin-top: 6px; }
+  .transcript .composer input { padding-top: 9px; padding-bottom: 9px; }
+  .call-controls .round { width: 50px; height: 50px; } .call-controls .round.mic { width: 60px; height: 60px; } .call-controls .round.hang { width: 58px; height: 58px; }
+  .headline { order: 4; font-size: 1.45rem; min-height: 1.2em; margin: 0; }
+  .phrase-card { order: 5; max-width: 520px !important; }
+  .call-center { order: 6; flex: 0 0 auto; min-height: 0; padding: 0; }
+  .bat-halo { width: 140px; height: 112px; }
+  .bat-halo .bat-box { width: 140px; height: 108px; }
+  .your-turn .bat-halo .bat-box { transform: translateX(-14px); }
+  .stage-mic { right: -10px; bottom: -6px; width: 34px; height: 90px; }
+  .call-status { font-size: .95rem; }
+  .caption { order: 7; max-width: 560px !important; }
+  .transcript { order: 8; flex: 1 1 0; min-height: 112px; max-height: 34svh; padding: 0; border: 0; background: none; border-radius: 0; }
+  .transcript-head { display: none; }
+  .transcript .log { gap: 8px; padding: 4px 6px; mask-image: linear-gradient(180deg, transparent 0, #000 12px); -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 12px); }
+  .transcript .composer { max-width: 520px; width: 100%; margin: 10px auto 0; }
+  .bubble { font-size: .95rem; max-width: 80%; }
+  .bubble.bot { background: rgba(30, 32, 72, .85); border-color: rgba(255, 255, 255, .08); }
+  .bubble.me { background: linear-gradient(135deg, #6d4bd8, #8b5cf6); color: #fff; }
+  #btn-next { order: 9; width: auto; }
+  .mic-state { order: 10; width: auto !important; }
+  .call-controls { order: 11; margin-top: 2px; }
+  .call-controls .round.hang { order: 2; }
+  #mic { order: 1; } #btn-legenda { order: 3; }
+  .storm { z-index: 1; }
+}
+
+/* Raios atravessando a tela inteira */
+.storm .bolt { top: -2vh; width: 150px; height: 104vh; filter: drop-shadow(0 0 10px #fde68a) drop-shadow(0 0 28px #f59e0b); }
+.storm .bolt path { fill: #fff7d6; }
