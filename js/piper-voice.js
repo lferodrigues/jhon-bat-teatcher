@@ -113,10 +113,9 @@ export function warmup(langs, persona, now = false) {
   navigator.storage?.persist?.().catch(() => {}); // pede para o navegador não apagar as vozes salvas
   for (const l of langs) {
     const id = voiceFor(l, persona);
-    if (id && !sessions.has(id) && !ready.has(id)) {
-      if (now) session(id).catch(() => {}); // aula aberta: baixa já, em paralelo
-      else chain = chain.then(() => session(id)).catch(() => {});
-    }
+    if (!id || sessions.has(id) || ready.has(id)) continue;
+    if (now) session(id).catch(() => {}); // aula aberta: carrega já
+    else chain = chain.then(() => download(id)).catch(() => {}); // painel: só deixa salvo no aparelho
   }
 }
 
@@ -188,11 +187,24 @@ async function predictSafe(id, s, text) {
   }
 }
 
+const downloads = new Map(); // voiceId -> Promise (arquivo salvo no aparelho)
+
+/** Só baixa a voz para o aparelho, sem carregar na memória (economiza RAM no celular). */
+export function download(voiceId) {
+  if (!downloads.has(voiceId)) {
+    const p = lib().then((m) => m.ensureDownloaded(voiceId, (pr) => emitProgress(voiceId, pr)));
+    p.catch(() => downloads.delete(voiceId));
+    downloads.set(voiceId, p);
+  }
+  return downloads.get(voiceId);
+}
+
 /**
- * Prepara (baixa ou carrega do navegador) as vozes humanizadas dos idiomas, todas em paralelo.
- * onRow(lang, {state, pct, error}) é chamado a cada mudança, para a tela de carregamento.
+ * Tela de carregamento: baixa para o aparelho as vozes de todos os idiomas (em paralelo, com retomada)
+ * e deixa carregada na memória só a de português, que é a primeira a falar.
+ * onRow(lang, {state, pct, error}) é chamado a cada mudança.
  */
-export function prepare(langs, persona, onRow) {
+export async function prepare(langs, persona, onRow) {
   navigator.storage?.persist?.().catch(() => {});
   const jobs = [];
   for (const lang of [...new Set(langs)]) {
@@ -202,10 +214,16 @@ export function prepare(langs, persona, onRow) {
     onRow(lang, { state: 'loading', pct: progress.get(id) || 0 });
     const onProg = (e) => { if (e.detail.voiceId === id && !e.detail.ready && !e.detail.failed) onRow(lang, { state: 'loading', pct: e.detail.pct }); };
     window.addEventListener('jb-voice-progress', onProg);
-    jobs.push(session(id).then(
+    jobs.push(download(id).then(
       () => onRow(lang, { state: 'ready' }),
-      (e) => onRow(lang, { state: 'broken', error: String(e?.message || e) }),
+      (e) => {
+        console.warn('Piper: download falhou', id, e);
+        errors.set(id, String(e?.message || e).slice(0, 160));
+        onRow(lang, { state: 'broken', error: String(e?.message || e) });
+      },
     ).finally(() => window.removeEventListener('jb-voice-progress', onProg)));
   }
-  return Promise.all(jobs);
+  await Promise.all(jobs);
+  const pt = voiceFor('pt', persona);
+  if (pt) await session(pt).catch(() => {});
 }

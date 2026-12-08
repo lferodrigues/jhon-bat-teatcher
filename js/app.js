@@ -824,7 +824,7 @@ async function loadVoicesScreen() {
     const flag = l === 'pt' ? '<img class="flag-img" src="/img/flags/br.svg" alt="" width="34" height="26" />' : flagImg(l);
     const row = document.createElement('div');
     row.className = 'vl-row';
-    row.innerHTML = `${flag}<div><div class="name">${esc(nome)}</div><div class="bar"><i></i></div></div><span class="st">0%</span>`;
+    row.innerHTML = `${flag}<div><div class="name">${esc(nome)}</div><div class="bar"><i></i></div><div class="err"></div></div><span class="st">0%</span>`;
     $('#vl-rows').appendChild(row);
     rows[l] = row;
   }
@@ -836,7 +836,12 @@ async function loadVoicesScreen() {
     if (info.state === 'loading') { pcts[lang] = info.pct || 0; row.querySelector('.st').textContent = `${pcts[lang]}%`; row.querySelector('.bar i').style.width = `${pcts[lang]}%`; }
     if (info.state === 'ready') { pcts[lang] = 100; row.querySelector('.st').textContent = '✓ pronta'; }
     if (info.state === 'none') { pcts[lang] = 100; row.querySelector('.st').textContent = '✓ navegador'; row.title = 'Não existe voz humanizada grátis com esse gênero nesse idioma'; }
-    if (info.state === 'broken') { pcts[lang] = 100; row.querySelector('.st').textContent = '✗ falhou'; row.title = info.error || ''; }
+    if (info.state === 'broken') {
+      pcts[lang] = 100;
+      row.querySelector('.st').textContent = '✗ falhou';
+      row.querySelector('.err').textContent = info.error || 'erro desconhecido';
+      $('#vl-retry').classList.remove('hidden');
+    }
     const vals = Object.keys(rows).map((k) => pcts[k] || 0);
     const total = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
     $('#vl-bar').style.width = total + '%';
@@ -848,7 +853,13 @@ async function loadVoicesScreen() {
     setTimeout(() => $('#vl-skip').classList.remove('hidden'), 15000);
     $('#vl-skip').onclick = resolve;
   });
+  $('#vl-retry').onclick = () => location.reload(); // os pedaços já baixados ficam salvos
   await Promise.race([prepareVoices(langs, persona, update), skip]);
+  if (!$('#vl-retry').classList.contains('hidden')) {
+    $('#vl-title').textContent = 'Algumas vozes falharam 😕';
+    $('#vl-skip').classList.remove('hidden');
+    await skip;
+  }
   $('#vl-title').textContent = 'Vozes prontas! 🦇';
   await new Promise((r) => setTimeout(r, 400));
 }

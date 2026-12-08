@@ -524,13 +524,102 @@ async function predict(config, callback) {
   });
   return session.predict(config.text);
 }
+// [Jhon Bat] As vozes ficam no Cache do navegador (disco). Cada pedaço é salvo assim que chega:
+// se a página fechar ou o celular travar, o download continua de onde parou, sem recomeçar do zero.
+// Nada fica inteiro na memória durante o download (evita o celular derrubar a aba no fim).
+const CACHE_NAME = "jhonbat-vozes-v1";
+const PARTS_N = 6;
+const openCache = () => (typeof caches !== "undefined" ? caches.open(CACHE_NAME) : null);
+async function cachedBlob(cache, key, expectedSize) {
+  const hit = cache && await cache.match(key);
+  if (!hit) return null;
+  const blob = await hit.blob();
+  if (expectedSize != null && blob.size !== expectedSize) { await cache.delete(key); return null; }
+  return blob.size ? blob : null;
+}
+function counted(body, onBytes) {
+  const reader = body.getReader();
+  return new ReadableStream({
+    async pull(ctl) {
+      const { done, value } = await reader.read();
+      if (done) return ctl.close();
+      onBytes(value.length);
+      ctl.enqueue(value);
+    },
+    cancel(r) { reader.cancel(r); }
+  });
+}
 async function getBlob(url, callback) {
-  let blob = await readBlob(url);
-  if (!blob) {
-    blob = await fetchBlob(url, callback);
-    await writeBlob(url, blob);
+  const cache = await openCache().catch(() => null);
+  const hit = await cachedBlob(cache, url);
+  if (hit) return hit;
+  const legacy = await readBlob(url); // vozes baixadas por versões antigas
+  if (legacy) return legacy;
+  if (!cache) return fetchBlob(url, callback);
+  if (!url.endsWith(".onnx")) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status} ao baixar ${url.split("/").at(-1)}`);
+    await cache.put(url, res);
+    return cachedBlob(cache, url);
   }
-  return blob;
+  const head = await fetch(url, { method: "HEAD" }).catch(() => null);
+  const total = +(head?.headers.get("Content-Length") ?? 0);
+  const finalUrl = head?.url || url;
+  if (!head?.ok || total < 4e6) {
+    const blob = await fetchBlob(url, callback);
+    await cache.put(url, new Response(blob)).catch(() => {});
+    return blob;
+  }
+  const size = Math.ceil(total / PARTS_N);
+  const loaded = new Array(PARTS_N).fill(0);
+  const report = () => callback == null ? void 0 : callback({ url, total, loaded: loaded.reduce((a, b) => a + b, 0) });
+  const part = async (i) => {
+    const start = i * size;
+    const end = Math.min(total, start + size) - 1;
+    const len = end - start + 1;
+    const key = `${url}?jb_parte=${i}-${total}`;
+    const done = await cachedBlob(cache, key, len);
+    if (done) { loaded[i] = len; report(); return done; }
+    let lastErr;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        loaded[i] = 0;
+        const res = await fetch(finalUrl, { headers: { Range: `bytes=${start}-${end}` } });
+        if (res.status !== 206) throw Object.assign(new Error(`servidor não aceita partes (HTTP ${res.status})`), { noRange: true });
+        await cache.put(key, new Response(counted(res.body, (n) => { loaded[i] += n; report(); })));
+        const blob = await cachedBlob(cache, key, len);
+        if (blob) return blob;
+        throw new Error(`pedaço ${i + 1} veio incompleto`);
+      } catch (e) {
+        lastErr = e;
+        if (e.noRange) throw e;
+        await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+      }
+    }
+    throw lastErr;
+  };
+  let parts;
+  try {
+    parts = await Promise.all(Array.from({ length: PARTS_N }, (_, i) => part(i)));
+  } catch (e) {
+    if (!e.noRange) throw new Error(`download da voz falhou: ${e.message}`);
+    const blob = await fetchBlob(url, callback);
+    await cache.put(url, new Response(blob)).catch(() => {});
+    return blob;
+  }
+  // junta os pedaços (referências a arquivos em disco, sem copiar para a memória)
+  await cache.put(url, new Response(new Blob(parts)));
+  const full = await cachedBlob(cache, url, total);
+  if (!full) throw new Error("não consegui salvar a voz no aparelho (espaço cheio?)");
+  for (let i = 0; i < PARTS_N; i++) cache.delete(`${url}?jb_parte=${i}-${total}`);
+  return full;
+}
+/** Só garante que a voz está salva no aparelho (sem carregar na memória). */
+async function ensureDownloaded(voiceId, callback) {
+  const path = PATH_MAP[voiceId];
+  if (!path) throw new Error(`voz desconhecida: ${voiceId}`);
+  await getBlob(modelUrl(path) + ".json");
+  await getBlob(modelUrl(path), callback);
 }
 async function download(voiceId, callback) {
   const path = PATH_MAP[voiceId];
@@ -586,6 +675,7 @@ export {
   TtsSession,
   WASM_BASE,
   download,
+  ensureDownloaded,
   fetchBlob,
   flush,
   predict,
