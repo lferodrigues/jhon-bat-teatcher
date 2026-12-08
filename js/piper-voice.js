@@ -208,6 +208,9 @@ export async function prepare(langs, persona, onRow) {
   navigator.storage?.persist?.().catch(() => {});
   const jobs = [];
   for (const lang of [...new Set(langs)]) {
+    const v = PIPER_VOICES[lang];
+    const raw = v ? v[persona === 'mary' ? 'mary' : 'john'] : null;
+    if (raw && broken.has(raw) && !ready.has(raw)) { broken.delete(raw); errors.delete(raw); sessions.delete(raw); } // nova tentativa
     const id = supported() ? voiceFor(lang, persona) : null;
     if (!id) { onRow(lang, { state: 'none' }); continue; }
     if (ready.has(id)) { onRow(lang, { state: 'ready' }); continue; }
@@ -224,6 +227,9 @@ export async function prepare(langs, persona, onRow) {
     ).finally(() => window.removeEventListener('jb-voice-progress', onProg)));
   }
   await Promise.all(jobs);
-  const pt = voiceFor('pt', persona);
-  if (pt) await session(pt).catch(() => {});
+  // Deixa prontas (carregadas) as vozes desta aula: português primeiro, depois o idioma.
+  for (const lang of [...new Set(langs)]) {
+    const id = voiceFor(lang, persona);
+    if (id) await session(id).catch(() => {});
+  }
 }

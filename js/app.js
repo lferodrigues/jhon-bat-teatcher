@@ -112,8 +112,7 @@ function renderDashboard() {
     grid.appendChild(card);
   }
   show('dashboard');
-  // Já vai baixando as vozes humanizadas enquanto o aluno escolhe o idioma.
-  warmupVoices(['pt', ...Object.values(state.profile.idiomas || {})], persona);
+  // As vozes de cada idioma só são baixadas quando o aluno abre a aula daquele idioma.
 }
 
 // ---------- Configurações ----------
@@ -463,13 +462,20 @@ function showEngine(kind, code) {
   }
 }
 
-function openClass(lang) {
+let opening = false;
+async function openClass(lang) {
+  if (opening) return;
+  opening = true;
+  try {
+    // Baixa (só na primeira vez) a voz deste idioma + a de português do professor.
+    await loadVoicesScreen(['pt', lang]);
+  } finally { opening = false; }
   state.lang = lang;
   state.errosSeguidos = 0;
   const p = prog(lang);
   p.raiva = Math.max(0, (p.raiva || 0) - 30); // o morcego descansou desde a última aula
   state.progress[lang] = p;
-  warmupVoices(['pt', lang], state.profile.persona, true); // baixa já as vozes desta aula
+  warmupVoices(['pt', lang], state.profile.persona, true); // garante as vozes desta aula prontas
 
   $('#class-bat').innerHTML = '';
   classBat = createBat(state.profile.persona);
@@ -808,10 +814,12 @@ window.addEventListener('jb-voice-progress', (e) => {
   el.textContent = `🎧 Baixando a voz humanizada: ${avg}% (só na primeira vez, depois fica salva)`;
 });
 
-// ---------- Tela de carregamento: baixa todas as vozes antes de entrar ----------
-async function loadVoicesScreen() {
+// ---------- Tela de carregamento: baixa as vozes do idioma da aula antes de entrar ----------
+async function loadVoicesScreen(langs) {
   const persona = state.profile.persona;
-  const langs = ['pt', ...Object.values(state.profile.idiomas || {})];
+  langs = [...new Set(langs)];
+  // Já estão prontas nesta visita: entra direto, sem tela.
+  if (langs.every((l) => ['ready', 'none'].includes(voiceStatus(l, persona).state))) return;
   const rows = {};
   const pcts = {};
   $('#vl-rows').innerHTML = '';
@@ -848,18 +856,28 @@ async function loadVoicesScreen() {
     $('#vl-pct').textContent = total + '%';
     if (total > 0 && total < 100) $('#vl-title').textContent = 'Baixando as vozes 🎧';
   };
+  const nomeAula = LANGUAGES[langs.find((l) => l !== 'pt')]?.nome;
+  $('#vl-title').textContent = nomeAula ? `Preparando a aula de ${nomeAula} 🎧` : 'Preparando as vozes 🎧';
+  $('#vl-bar').style.width = '0%';
+  $('#vl-pct').textContent = '0%';
+  $('#vl-retry').classList.add('hidden');
+  $('#vl-skip').classList.add('hidden');
   show('voice-loader');
+  let skipTimer;
   const skip = new Promise((resolve) => {
-    setTimeout(() => $('#vl-skip').classList.remove('hidden'), 15000);
-    $('#vl-skip').onclick = resolve;
+    skipTimer = setTimeout(() => $('#vl-skip').classList.remove('hidden'), 15000);
+    $('#vl-skip').onclick = () => resolve('skip');
   });
-  $('#vl-retry').onclick = () => location.reload(); // os pedaços já baixados ficam salvos
-  await Promise.race([prepareVoices(langs, persona, update), skip]);
-  if (!$('#vl-retry').classList.contains('hidden')) {
+  // Tentar de novo: continua de onde parou (os pedaços já baixados ficam salvos).
+  const retry = new Promise((resolve) => { $('#vl-retry').onclick = () => resolve('retry'); });
+  let r = await Promise.race([prepareVoices(langs, persona, update), skip, retry]);
+  if (r !== 'skip' && r !== 'retry' && !$('#vl-retry').classList.contains('hidden')) {
     $('#vl-title').textContent = 'Algumas vozes falharam 😕';
     $('#vl-skip').classList.remove('hidden');
-    await skip;
+    r = await Promise.race([skip, retry]);
   }
+  clearTimeout(skipTimer);
+  if (r === 'retry') return loadVoicesScreen(langs);
   $('#vl-title').textContent = 'Vozes prontas! 🦇';
   await new Promise((r) => setTimeout(r, 400));
 }
@@ -873,7 +891,6 @@ onAuthStateChanged(auth, async (user) => {
     if (!profile) return location.replace('/login#cadastro');
     state.profile = profile;
     state.progress = await loadAllProgress(user.uid);
-    await loadVoicesScreen();
     renderDashboard();
     // Logo após o cadastro, o professor já puxa a entrevista do primeiro idioma escolhido.
     if (new URLSearchParams(location.search).has('boasvindas')) {
