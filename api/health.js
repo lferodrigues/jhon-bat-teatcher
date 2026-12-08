@@ -4,6 +4,7 @@ import { groqKey } from './_lib.js';
 
 export default async function handler(req, res) {
   const out = {
+    regiao_da_funcao: process.env.VERCEL_REGION || 'desconhecida',
     groq_api_key: 'ausente',
     groq_model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile (padrão)',
     firebase_project_id: process.env.FIREBASE_PROJECT_ID || 'john-bat (padrão)',
@@ -11,7 +12,7 @@ export default async function handler(req, res) {
   };
   try {
     const key = groqKey();
-    const r = await fetch('https://api.groq.com/openai/v1/models', { headers: { Authorization: `Bearer ${key}` } });
+    const r = await fetch('https://api.groq.com/openai/v1/models', { headers: { Authorization: `Bearer ${key}`, 'User-Agent': 'jhon-bat/1.0' } });
     if (r.ok) {
       const ids = ((await r.json()).data || []).map((m) => m.id);
       out.groq_api_key = 'ok, aceita pela Groq';

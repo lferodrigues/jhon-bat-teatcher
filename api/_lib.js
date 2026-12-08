@@ -60,7 +60,7 @@ export async function groqError(r, model) {
   let code = '';
   try { const j = JSON.parse(body); msg = j.error?.message || ''; code = j.error?.code || ''; } catch { msg = body.slice(0, 200); }
   if (r.status === 401) return httpError(502, 'A Groq recusou a chave: a GROQ_API_KEY na Vercel é inválida ou foi apagada. Gere uma nova em console.groq.com/keys, salve na Vercel e faça um Redeploy.');
-  if (r.status === 403) return httpError(502, `A Groq bloqueou o acesso (${msg || 'permissão negada'}). Confira sua conta em console.groq.com.`);
+  if (r.status === 403) return httpError(502, `A Groq bloqueou a conexão do servidor (${msg || 'acesso negado'}). Isso costuma ser a região do servidor da Vercel: o projeto deve rodar as funções em Washington (iad1). Região atual: ${process.env.VERCEL_REGION || 'desconhecida'}.`);
   if (r.status === 429) return httpError(429, 'O limite gratuito da Groq foi atingido por agora. Espere um pouco e tente de novo.');
   const e = httpError(502, `A Groq respondeu com erro ${r.status}${code ? ` (${code})` : ''}: ${msg || 'sem detalhes'}`);
   e.groqStatus = r.status;
