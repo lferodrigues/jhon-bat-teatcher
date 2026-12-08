@@ -73,26 +73,38 @@ Crie uma chave em [console.groq.com/keys](https://console.groq.com/keys).
 | `FIREBASE_PROJECT_ID` | não | `john-bat` | Projeto usado para validar o login |
 | `GROQ_MODEL` | não | `llama-3.3-70b-versatile` | Modelo de conversa (ex.: `openai/gpt-oss-120b`) |
 | `GROQ_STT_MODEL` | não | `whisper-large-v3-turbo` | Modelo de transcrição (ou `whisper-large-v3`) |
-| `ELEVENLABS_API_KEY` | **recomendada** | — | Vozes naturais em todos os idiomas (veja abaixo) |
+| `ELEVENLABS_API_KEY` | não | — | Voz paga ElevenLabs em vez do Piper grátis (veja abaixo) |
 | `ELEVENLABS_VOICE_JOHN` | não | `nPczCjzI2devNBz1zQrb` | Voz masculina |
 | `ELEVENLABS_VOICE_MARY` | não | `EXAVITQu4vr4xnSDxMaL` | Voz feminina |
 | `ELEVENLABS_MODEL` | não | `eleven_v4_turbo` | Modelo de voz (ou `eleven_flash_v2_5`) |
-| `GROQ_TTS` | não | ligado | `off` desliga a voz Orpheus da Groq no inglês |
+| `GROQ_TTS` | não | desligado | `on` usa a voz Orpheus da Groq nos trechos em inglês |
 | `GROQ_TTS_VOICE_JOHN` / `GROQ_TTS_VOICE_MARY` | não | `troy` / `hannah` | Vozes Orpheus da Groq |
 
 3. Faça o deploy. Para rodar localmente: `npm i -g vercel`, `npm install`, crie `.env.local` a partir de `.env.example` e rode `vercel dev`.
 
 ## Sobre as vozes
 
-As vozes vêm de **API**, não do navegador, para soar natural e não robótico:
+**Padrão (grátis, sem conta e sem limite): Piper rodando no navegador do aluno.** O [Piper](https://github.com/rhasspy/piper) é um TTS neural de código aberto. O app roda o modelo direto no navegador (ONNX Runtime Web + WebAssembly), então não há API, custo ou limite. Na primeira vez em cada idioma, o navegador baixa a voz (~20 a 120 MB, a maioria ~60 MB) e guarda no armazenamento do site (OPFS); a partir daí a voz sai na hora. Enquanto baixa, a sala de aula mostra "Baixando a voz do professor: X%". O app já começa a baixar as vozes quando a aula abre, enquanto a IA pensa.
 
-- **ElevenLabs (recomendado):** com `ELEVENLABS_API_KEY`, **todas** as falas, em português e nos 8 idiomas, usam o modelo `eleven_v4_turbo` (~100 ms de latência; se a conta recusar esse modelo, cai sozinho para `eleven_flash_v2_5`). A mesma voz fala português e o idioma-alvo, então o professor soa como uma pessoa só. Quando o morcego fica bravo, a voz fica mais expressiva.
-- **Groq Orpheus:** a Groq também tem voz natural, mas hoje **só em inglês e árabe**, então não serve para as explicações em português. Sem a chave do ElevenLabs, os trechos em **inglês** usam o Orpheus da Groq (voz `troy` para o John, `hannah` para a Mary), com direções de humor (`[warm]`, `[exasperated]`, `[piercing shout]`).
-- **Último recurso:** se nenhuma API cobrir o idioma, o navegador usa a melhor voz neural instalada, só para a aula não ficar muda.
+O **John Bat sempre tem voz masculina e a Mary Bat sempre feminina**:
 
-**Para ser rápido:** o texto é dividido em frases, todas as frases são pedidas à API ao mesmo tempo, e a primeira começa a tocar enquanto o áudio ainda está chegando (streaming). O resto já está baixado quando chega a vez dele.
+| Idioma | John Bat | Mary Bat |
+|---|---|---|
+| Português (explicações) | `pt_BR-faber-medium` | `dii_pt-BR` (OpenVoiceOS)* |
+| Inglês | `en_US-ryan-medium` | `en_US-hfc_female-medium` |
+| Espanhol | `es_ES-davefx-medium` | `es_AR-daniela-high` (sotaque argentino) |
+| Italiano e Latim | `it_IT-riccardo-x_low` | `it_IT-paola-medium` |
+| Alemão | `de_DE-thorsten-medium` | `de_DE-kerstin-low` |
+| Russo | `ru_RU-ruslan-medium` | `ru_RU-irina-medium` |
+| Mandarim | voz masculina do navegador** | `zh_CN-huayan-medium` |
+| Coreano | voz masculina do navegador** | voz feminina do navegador** |
 
-Os IDs de voz padrão do ElevenLabs (`nPczCjzI2devNBz1zQrb` para o John e `EXAVITQu4vr4xnSDxMaL` para a Mary) são palpites meus entre as vozes padrão da biblioteca. Teste e troque pelas que preferir na [Voice Library](https://elevenlabs.io/voice-library), usando as variáveis `ELEVENLABS_VOICE_JOHN` e `ELEVENLABS_VOICE_MARY`. O latim usa a pronúncia italiana.
+\* O Piper oficial não tem voz feminina em português do Brasil, então usei a voz "Dii" da OpenVoiceOS. Ela tem licença **CC BY-NC-ND (uso não comercial)**; se a plataforma for cobrar dos alunos, troque essa voz ou peça licença à TigreGotico. Se ela não carregar, a Mary usa a melhor voz feminina do navegador.
+\** Não há voz Piper desse gênero/idioma. O navegador escolhe a voz local do gênero certo, preferindo as neurais (no Edge, as vozes "Online (Natural)" da Microsoft são bem realistas).
+
+A tabela está em `js/piper-voice.js` (`PIPER_VOICES`) e dá para trocar qualquer voz por outra da [lista do Piper](https://rhasspy.github.io/piper-samples/). As bibliotecas (piper-tts-web e onnxruntime-web, MIT) estão em `js/vendor/`; os arquivos WebAssembly vêm dos CDNs cdnjs e jsDelivr e os modelos do Hugging Face.
+
+**Opcionais, se um dia quiser pagar:** com `ELEVENLABS_API_KEY` na Vercel, todas as falas passam a usar o ElevenLabs (`eleven_v4_turbo`, streaming, ~100 ms), que é ainda mais realista. Com `GROQ_TTS=on`, os trechos em inglês usam a voz Orpheus da Groq (a Groq só tem voz em inglês e árabe). Se nenhuma API estiver configurada, o app usa o Piper.
 
 ## Sobre o modo Pistola 🔞
 

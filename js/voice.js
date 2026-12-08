@@ -1,5 +1,7 @@
 // Voz do professor (TTS) e gravação da fala do aluno (STT via /api/transcribe).
 
+import { synth as piperSynth } from './piper-voice.js';
+
 // ---------- Fala ----------
 let voices = [];
 function refreshVoices() { voices = window.speechSynthesis ? speechSynthesis.getVoices() : []; }
@@ -22,7 +24,8 @@ function scoreVoice(v, lang, persona) {
   if (/compact|espeak/i.test(v.name)) s -= 5;
   const isF = FEMALE.test(v.name);
   const isM = MALE.test(v.name);
-  if (persona === 'mary') { if (isF) s += 3; if (isM) s -= 3; } else { if (isM) s += 3; if (isF) s -= 3; }
+  // gênero certo pesa mais que qualidade: John sempre masculino, Mary sempre feminina
+  if (persona === 'mary') { if (isF) s += 12; if (isM) s -= 12; } else { if (isM) s += 12; if (isF) s -= 12; }
   return s;
 }
 
@@ -107,9 +110,11 @@ async function playStreaming(response, signal) {
   }
 }
 
-async function playBlob(blob) {
+async function playBlob(blob, rate = 1) {
   const url = URL.createObjectURL(blob);
-  try { await playElement(new Audio(url)); } finally { URL.revokeObjectURL(url); }
+  const audio = new Audio(url);
+  audio.playbackRate = rate;
+  try { await playElement(audio); } finally { URL.revokeObjectURL(url); }
 }
 
 const canStream = () => typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported?.('audio/mpeg');
@@ -170,6 +175,11 @@ export async function speakSegments(segments, opts) {
   chunks.forEach((c, i) => {
     if (i > 0 && c.req) c.blob = c.req.then((r) => (r && r.ok ? r.blob() : r)).catch(() => null);
   });
+  // Voz Piper no navegador: gera a próxima frase enquanto a atual toca.
+  const piperFor = (c) => {
+    if (!c.piper) c.piper = piperSynth(c.text, c.code, opts.persona);
+    return c.piper;
+  };
 
   opts.onTalk?.(true);
   try {
@@ -192,6 +202,13 @@ export async function speakSegments(segments, opts) {
         }
       }
       if (my !== speakToken) return;
+      if (!played) {
+        const next = chunks[i + 1];
+        const wav = await piperFor(c);
+        if (next && (!next.req || unavailable.has(next.code))) piperFor(next); // pré-gera a próxima
+        if (my !== speakToken) return;
+        if (wav) { await playBlob(wav, c.alvo && opts.slow ? 0.8 : 1); played = true; }
+      }
       if (!played) {
         const rate = c.alvo && opts.slow ? 0.72 : c.alvo ? 0.92 : 1.0;
         await speakBrowser(c.text, c.voiceLang, opts.persona, rate);

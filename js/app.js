@@ -4,6 +4,7 @@ import {
 import { LANGUAGES, LEVELS, HUMORES, levelIndex, idade } from './curriculum.js';
 import { createBat, followCursor, moodFromAnger, setStorm } from './bat.js';
 import { speakSegments, stopSpeaking, Recorder, blobToBase64 } from './voice.js';
+import { warmup as warmupVoices } from './piper-voice.js';
 import { mountProfileFields } from './profile-form.js';
 
 const $ = (s) => document.querySelector(s);
@@ -185,6 +186,7 @@ function openClass(lang) {
   const p = prog(lang);
   p.raiva = Math.max(0, (p.raiva || 0) - 30); // o morcego descansou desde a última aula
   state.progress[lang] = p;
+  warmupVoices(['pt', lang], state.profile.persona); // baixa as vozes enquanto a IA pensa
 
   $('#class-bat').innerHTML = '';
   classBat = createBat(state.profile.persona);
@@ -396,6 +398,18 @@ $('#btn-next').addEventListener('click', () => {
 window.addEventListener('jb-autoplay-blocked', () => {
   const b = addBubble('system', '🔇 O navegador bloqueou o som. <button class="btn small" type="button">🔊 Ouvir o professor</button>');
   b.querySelector('button').addEventListener('click', () => { b.remove(); speak(state.lastSegments); });
+});
+
+// Progresso do download das vozes (só na primeira vez em cada idioma)
+const voiceLoads = new Map();
+window.addEventListener('jb-voice-progress', (e) => {
+  const { voiceId, pct, ready, failed } = e.detail;
+  if (ready || failed) voiceLoads.delete(voiceId); else voiceLoads.set(voiceId, pct);
+  const el = $('#voice-status');
+  if (!voiceLoads.size) { el.classList.add('hidden'); return; }
+  const avg = Math.round([...voiceLoads.values()].reduce((a, b) => a + b, 0) / voiceLoads.size);
+  el.classList.remove('hidden');
+  el.textContent = `🎧 Baixando a voz do professor: ${avg}% (só na primeira vez)`;
 });
 
 // ---------- Início ----------
