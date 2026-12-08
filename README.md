@@ -35,6 +35,7 @@ api/chat.js            Função serverless: prompt do professor + Groq (LLM)
 api/transcribe.js      Função serverless: Whisper da Groq (fala → texto)
 api/tts.js             Função serverless opcional: vozes ElevenLabs
 api/_lib.js            Verificação do token do Firebase e utilidades
+api/health.js          Diagnóstico: abra /api/health para checar a configuração
 database.rules.json    Regras de segurança do Realtime Database
 vercel.json            Configuração da Vercel
 ```
@@ -80,7 +81,11 @@ Crie uma chave em [console.groq.com/keys](https://console.groq.com/keys).
 | `GROQ_TTS` | não | desligado | `on` usa a voz Orpheus da Groq nos trechos em inglês |
 | `GROQ_TTS_VOICE_JOHN` / `GROQ_TTS_VOICE_MARY` | não | `troy` / `hannah` | Vozes Orpheus da Groq |
 
-3. Faça o deploy. Para rodar localmente: `npm i -g vercel`, `npm install`, crie `.env.local` a partir de `.env.example` e rode `vercel dev`.
+3. Faça o deploy. **Toda vez que mudar uma variável de ambiente, faça um Redeploy** (Deployments > ⋯ > Redeploy), senão a mudança não vale.
+4. Abra `https://SEU-SITE/api/health` para conferir: deve aparecer `"groq_api_key": "ok, aceita pela Groq"`.
+5. Se a Groq falhar, a mensagem de erro na aula diz o motivo (chave inválida, limite atingido, modelo indisponível). O servidor também troca sozinho para outro modelo se o configurado sair do ar.
+
+ Para rodar localmente: `npm i -g vercel`, `npm install`, crie `.env.local` a partir de `.env.example` e rode `vercel dev`.
 
 ## Sobre as vozes
 

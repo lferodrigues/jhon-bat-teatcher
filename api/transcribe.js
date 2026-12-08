@@ -1,5 +1,5 @@
 // Transcreve a fala do aluno com o Whisper da Groq.
-import { requireUser, sendError, onlyPost, groqKey, httpError } from './_lib.js';
+import { requireUser, sendError, onlyPost, groqKey, groqError, httpError } from './_lib.js';
 
 const LANGS = { en: 'en', es: 'es', it: 'it', ko: 'ko', zh: 'zh', de: 'de', la: 'la', ru: 'ru', pt: 'pt' };
 
@@ -26,10 +26,7 @@ export default async function handler(req, res) {
       headers: { Authorization: `Bearer ${groqKey()}` },
       body: form,
     });
-    if (!r.ok) {
-      console.error('groq stt', r.status, await r.text());
-      throw httpError(502, 'Não consegui entender o áudio. Tente de novo.');
-    }
+    if (!r.ok) throw await groqError(r, 'stt');
     const data = await r.json();
     res.status(200).json({ text: (data.text || '').trim() });
   } catch (err) {

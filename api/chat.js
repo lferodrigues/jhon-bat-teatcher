@@ -1,5 +1,5 @@
 // Cérebro do Jhon Bat: monta o prompt do professor e chama a Groq.
-import { requireUser, sendError, onlyPost, groqKey, httpError } from './_lib.js';
+import { requireUser, sendError, onlyPost, groqKey, groqError, httpError } from './_lib.js';
 import { LANGUAGES, LEVELS, HUMORES, levelIndex } from '../js/curriculum.js';
 
 const TONS = {
@@ -103,8 +103,7 @@ RESPONDA SOMENTE com JSON válido:
 }
 
 function normalizeInterview(raw) {
-  let out;
-  try { out = JSON.parse(raw); } catch { const m = raw.match(/\{[\s\S]*\}/); out = m ? JSON.parse(m[0]) : null; }
+  const out = parseJson(raw);
   if (!out || !Array.isArray(out.falas)) throw httpError(502, 'Resposta inválida da IA. Tente de novo.');
   const i = out.interesses && typeof out.interesses === 'object' ? out.interesses : {};
   return {
@@ -140,36 +139,56 @@ function userTurn(message, p) {
   return `Resposta do aluno: "${message}"${lembrete}`;
 }
 
-async function callGroq(messages) {
-  const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+const FALLBACK_MODELS = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant'];
+
+async function groqRequest(model, messages, jsonMode) {
+  const body = { model, messages, temperature: 0.8, max_tokens: 900 };
+  if (jsonMode) body.response_format = { type: 'json_object' };
+  return fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     headers: { Authorization: `Bearer ${groqKey()}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
-      messages,
-      temperature: 0.8,
-      max_tokens: 900,
-      response_format: { type: 'json_object' },
-    }),
+    body: JSON.stringify(body),
   });
-  if (!r.ok) {
-    const body = await r.text();
-    console.error('groq chat', r.status, body);
-    if (r.status === 429) throw httpError(429, 'Muitas requisições. Respire fundo e tente em alguns segundos.');
-    throw httpError(502, 'O morcego se enrolou nas próprias asas. Tente de novo.');
+}
+
+/**
+ * Chama a Groq com tolerância a falhas:
+ * - se o modo JSON falhar (json_validate_failed), aproveita o texto gerado ou tenta sem o modo JSON;
+ * - se o modelo configurado estiver indisponível (400/404), tenta os próximos da lista.
+ */
+export async function callGroq(messages) {
+  const preferred = (process.env.GROQ_MODEL || '').trim();
+  const models = [...new Set([preferred, ...FALLBACK_MODELS].filter(Boolean))];
+  let lastErr = null;
+  for (const model of models) {
+    for (const jsonMode of [true, false]) {
+      const r = await groqRequest(model, messages, jsonMode);
+      if (r.ok) {
+        const data = await r.json();
+        return data.choices?.[0]?.message?.content || '';
+      }
+      const err = await groqError(r, model);
+      if (r.status === 401 || r.status === 403 || r.status === 429) throw err;
+      lastErr = err;
+      if (err.groqCode === 'json_validate_failed') {
+        if (err.failedGeneration && /\{[\s\S]*\}/.test(err.failedGeneration)) return err.failedGeneration;
+        continue; // tenta o mesmo modelo sem modo JSON
+      }
+      if (err.groqStatus >= 500) continue;
+      break; // modelo indisponível ou pedido recusado: tenta o próximo modelo
+    }
   }
-  const data = await r.json();
-  return data.choices?.[0]?.message?.content || '';
+  throw lastErr || httpError(502, 'Não consegui falar com a Groq.');
+}
+
+function parseJson(raw) {
+  try { return JSON.parse(raw); } catch { /* tenta extrair */ }
+  const m = String(raw).match(/\{[\s\S]*\}/);
+  try { return m ? JSON.parse(m[0]) : null; } catch { return null; }
 }
 
 function normalize(raw, p) {
-  let out;
-  try {
-    out = JSON.parse(raw);
-  } catch {
-    const m = raw.match(/\{[\s\S]*\}/);
-    out = m ? JSON.parse(m[0]) : null;
-  }
+  const out = parseJson(raw);
   if (!out || !Array.isArray(out.falas)) throw httpError(502, 'Resposta inválida da IA. Tente de novo.');
   const max = (HUMORES[p.humor] || HUMORES[2]).raivaMax;
   return {
@@ -210,8 +229,8 @@ export default async function handler(req, res) {
     try {
       result = parse(await callGroq(messages));
     } catch (e) {
-      if (e.status === 429) throw e;
-      result = parse(await callGroq(messages)); // uma nova tentativa
+      if (e.status !== 502 || /Groq/.test(e.message)) throw e;
+      result = parse(await callGroq(messages)); // resposta mal formatada: uma nova tentativa
     }
     res.status(200).json(result);
   } catch (err) {
