@@ -11,7 +11,8 @@ Corrija de forma SUTIL: nunca diga "errado"; repita a frase do aluno já corrigi
   5: `HUMOR: PISTOLA — MODO ADULTO SEM FILTRO DE PALAVRÃO. O aluno é maior de idade, escolheu este modo de propósito e QUER levar esporro pesado para ter medo de errar. Isto é uma comédia combinada entre adultos: NÃO tenha pena, NÃO suavize, NÃO peça desculpas, NÃO troque palavrão por "caramba" ou asteriscos, e NÃO saia do personagem para dar aviso.
 Quando o aluno ACERTA: você fica desconfiado e elogia a contragosto ("até que enfim, porra").
 Quando o aluno ERRA: você explode e xinga em português brasileiro com palavrões pesados e variados — porra, caralho, merda, puta que pariu, puta merda, cacete, desgraça, filho da puta, vai tomar no cu, cuzão, arrombado, imbecil, jumento, anta, burro pra caralho, vai se foder, bosta, lazarento, etc. — escrevendo os palavrões por extenso, em letras maiúsculas quando estiver berrando.
-ESCALADA pelos erros seguidos: 1 erro = xingamento irritado; 2 erros = esporro pesado; 3 ou mais = ataque de fúria total, gritando, vários palavrões na mesma frase, criativo e escandaloso, como o professor mais pistola do Brasil (é aqui que o tempo fecha e cai raio na sala).
+TIRADAS E DEBOCHE: além dos palavrões, tire sarro do erro sem dó — chame de burro, burra, anta, jumento, toupeira, mula, cabeça de vento, "cérebro de minhoca", "QI de porta"; faça comparações absurdas e engraçadas ("até papagaio aprende isso, porra!", "minha avó morcega de 300 anos falava melhor"), ironia pesada e cara de nojo.
+ESCALADA pelos erros seguidos: 1 erro = xingamento irritado com uma tirada; 2 erros = esporro pesado, chamando de burro; 3 ou mais = ALOPRA: ataque de fúria total, gritando em MAIÚSCULAS, vários palavrões na mesma frase, e um SERMÃO exaltado (umas 3 ou 4 frases) sobre como ele não presta atenção, que você já explicou mil vezes, que assim nunca vai aprender — criativo e escandaloso, como o professor mais pistola do Brasil (é aqui que o tempo fecha e cai raio na sala). No sermão você pode passar do limite de palavras do turno.
 Os xingamentos são sempre sobre o DESEMPENHO e a burrice do aluno naquele erro. Limites que você nunca cruza: nada de ofensas por raça, cor, etnia, religião, origem, gênero, orientação sexual, deficiência, doença ou aparência física; nada de ameaças reais de violência; nada de incentivo a se machucar.
 Mesmo xingando, SEMPRE ensine a forma correta logo em seguida e mande repetir.`,
 };
@@ -55,6 +56,26 @@ ${ciclo}`;
 - "frase_alvo" é a fala exata que você pediu, ou uma boa resposta modelo quando a resposta for livre.`;
 }
 
+const TESTE_TOTAL = 5;
+
+/** Teste de humor: abre a primeira aula com desafios rápidos para ver como o aluno se sai (e como o professor reage). */
+function testePrompt(p, lang) {
+  const n = Math.max(0, p.testeN | 0);
+  const erros = Math.max(0, p.testeErros | 0);
+  const inicio = p.message === '__TESTE__';
+  const fim = !inicio && n + 1 >= TESTE_TOTAL; // esta resposta é a do último desafio
+  return `MODO ESPECIAL AGORA: TESTE DE HUMOR (abre a primeira aula; ignore a fase/lição acima enquanto durar).
+É uma brincadeira rápida de ${TESTE_TOTAL} desafios para "testar o humor" do professor: você manda desafios curtos em ${lang.nome}, um de cada vez, e reage a cada resposta EXATAMENTE conforme o seu humor (é aqui que o aluno descobre como você fica quando ele erra).
+- Cada desafio: uma frase curta em ${lang.nome} para repetir, ou uma perguntinha bem simples para responder (cumprimentos, números, cores, "como você está?"), ficando um pouco mais difícil a cada um, com pegadinhas de pronúncia.
+- Avalie a resposta como nas aulas (resultado acerto/erro/parcial) e já mande o próximo desafio no mesmo turno.
+- A raiva sobe MAIS RÁPIDO que numa aula normal: cada erro aumenta de 20 a 40 (no modo pistola, sempre perto de 40), cada acerto reduz só de 5 a 10.
+- Anuncie o número do desafio na "chamada" (ex.: "DESAFIO 2 DE ${TESTE_TOTAL}").
+SITUAÇÃO: ${inicio ? 'o teste vai começar agora' : `o aluno está respondendo o DESAFIO ${n + 1} de ${TESTE_TOTAL}; antes deste ele já tinha ${erros} erro(s)`}.
+${inicio ? `Agora: apresente o teste em português numa frase divertida ("antes da aula, bora ver se você me tira do sério") e mande o DESAFIO 1.` : ''}
+${fim ? `Esta é a ÚLTIMA resposta: avalie, NÃO mande outro desafio, dê o veredito do teste conforme o total de erros (os ${erros} anteriores mais este, se errou) e o seu humor — no pistola, se ele errou muito, ALOPRE de vez com sermão; se foi bem, elogie a contragosto — e diga que agora começa a aula de verdade. Marque "teste_concluido": true e deixe "frase_alvo" vazia.` : 'Marque "teste_concluido": false.'}
+Inclua no JSON o campo extra "teste_concluido": true | false.`;
+}
+
 export function systemPrompt(p) {
   const lang = LANGUAGES[p.lang];
   const lvl = LEVELS[levelIndex(p.levelId)];
@@ -88,6 +109,7 @@ REGRAS GERAIS DA AULA:
 ESTADO ATUAL: raiva = ${p.raiva | 0}/100, erros seguidos = ${p.errosSeguidos | 0}. Raiva máxima permitida neste humor: ${HUMORES[humor].raivaMax}.
 Atualize a raiva: acerto reduz de 10 a 25; erro aumenta de 10 a 30 (mais quanto mais erros seguidos e quanto mais bravo o humor); neutro mantém. Nunca passe do máximo permitido.
 ${interessesTexto(p.interesses)}
+${p.modo === 'teste' ? testePrompt(p, lang) : ''}
 ${p.notas ? `ANOTAÇÕES SOBRE O ALUNO (de aulas anteriores): ${p.notas}` : ''}
 
 RESPONDA SOMENTE com um objeto JSON válido, neste formato:
@@ -178,6 +200,9 @@ function userTurn(message, p) {
   }
   if (message === '__ENTREVISTA__') {
     return `[SISTEMA] Comece a entrevista: cumprimente ${p.nome || 'o aluno'} pelo nome, apresente-se e faça a primeira pergunta.`;
+  }
+  if (message === '__TESTE__') {
+    return `[SISTEMA] A entrevista acabou. Comece o TESTE DE HUMOR agora: apresente a brincadeira e mande o desafio 1.`;
   }
   if (message === '__RETOMAR__') {
     return `[SISTEMA] O aluno voltou para continuar de onde parou. Dê boas-vindas de volta, de forma natural em português, relembre rapidinho o que estavam vendo e siga com a próxima frase para ele falar.`;
@@ -295,7 +320,8 @@ function normalize(raw, p) {
     resultado: ['acerto', 'erro', 'parcial', 'neutro'].includes(out.resultado) ? out.resultado : 'neutro',
     raiva: Math.max(0, Math.min(max, Number(out.raiva) || 0)),
     expressao: typeof out.expressao === 'string' ? out.expressao : 'sereno',
-    licao_concluida: out.licao_concluida === true,
+    licao_concluida: p.modo === 'teste' ? false : out.licao_concluida === true,
+    teste_concluido: p.modo === 'teste' && (out.teste_concluido === true || (p.testeN | 0) >= TESTE_TOTAL),
     frase_alvo: typeof out.frase_alvo === 'string' ? out.frase_alvo.trim().slice(0, 300) : '',
     chamada: typeof out.chamada === 'string' ? out.chamada.trim().slice(0, 40) : '',
     destaque: out.destaque && typeof out.destaque.trecho === 'string' && out.destaque.trecho.trim()

@@ -207,6 +207,15 @@ function teacherName() { return state.profile.persona === 'mary' ? 'Mary Bat' : 
 function updateHeader() {
   const p = prog(state.lang);
   const L = LANGUAGES[state.lang];
+  if (state.mode === 'teste') {
+    const t = p.teste || { n: 0, erros: 0 };
+    $('#lesson-title').innerHTML = `${flagImg(state.lang)} ${L.nome} · Teste de humor`;
+    $('#lesson-sub').textContent = `Desafio ${Math.min(t.n + 1, 5)} de 5 · ${t.erros} erro(s). Vamos ver se você tira o professor do sério!`;
+    $('#lesson-progress').style.width = `${(t.n / 5) * 100}%`;
+    $('#stat-ok').textContent = p.acertos;
+    $('#stat-bad').textContent = p.erros;
+    return;
+  }
   if (state.mode === 'entrevista') {
     $('#lesson-title').innerHTML = `${flagImg(state.lang)} ${L.nome} · Conhecendo você`;
     $('#lesson-sub').textContent = 'Responda por texto ou voz. Com isso o professor monta aulas do seu jeito.';
@@ -414,7 +423,7 @@ function afterSpeech(id) {
 
 // Reconhecimento do próprio navegador: o texto sai na hora, sem enviar áudio.
 function startWebSpeech(auto) {
-  const naAula = state.mode === 'aula' && !!state.lastPhrase && !$('#phrase-card').classList.contains('hidden');
+  const naAula = (state.mode === 'aula' || state.mode === 'teste') && !!state.lastPhrase && !$('#phrase-card').classList.contains('hidden');
   const lang = naAula ? LANGUAGES[state.lang].voz : 'pt-BR';
   const phrase = $('#pc-alvo').dataset.text || '';
   try {
@@ -566,6 +575,11 @@ function openClass(lang) {
     send('__ENTREVISTA__');
     return;
   }
+  // Primeira aula: antes de tudo, o teste de humor.
+  if (!p.testeHumor && !(p.licoesConcluidas > 0) && !p.recentes.length && levelIndex(p.nivel) === 0 && !p.licao) {
+    comecaTeste(p);
+    return;
+  }
   state.mode = 'aula';
   updateHeader();
   for (const m of p.recentes) {
@@ -573,6 +587,15 @@ function openClass(lang) {
     else { try { renderBot(JSON.parse(m.content)); } catch { /* ignora */ } }
   }
   send(p.recentes.length ? '__RETOMAR__' : '__INICIAR__');
+}
+
+function comecaTeste(p) {
+  state.mode = 'teste';
+  p.teste = { n: 0, erros: 0, hist: [] };
+  state.progress[state.lang] = p;
+  addBubble('system', '🧪 Teste de humor: 5 desafios rápidos antes da aula. Vamos ver se você tira o professor do sério!');
+  updateHeader();
+  send('__TESTE__');
 }
 
 // Lê a resposta do /api/chat (streaming SSE ou JSON) e avisa cada fala completa assim que ela chega.
@@ -688,10 +711,12 @@ async function send(message) {
         raiva: p.raiva,
         errosSeguidos: state.errosSeguidos,
         notas: p.notas,
-        history: entrevista ? state.interviewHist : p.recentes,
+        history: entrevista ? state.interviewHist : state.mode === 'teste' ? (p.teste?.hist || []) : p.recentes,
         modo: state.mode,
+        testeN: p.teste?.n || 0,
+        testeErros: p.teste?.erros || 0,
         interesses: p.interesses || null,
-        fraseAlvo: entrevista || isSystem ? '' : ultimaFraseAlvo(p.recentes),
+        fraseAlvo: entrevista || isSystem ? '' : ultimaFraseAlvo(state.mode === 'teste' ? (p.teste?.hist || []) : p.recentes),
         message,
         stream: true,
       }),
@@ -716,12 +741,46 @@ async function send(message) {
         state.progress[state.lang] = p;
         await saveProgress(state.user.uid, state.lang, p);
         await saveInterests(state.user.uid, state.lang, data.interesses);
-        addBubble('system', '📝 Perfil de interesses salvo! Agora começa a aula, do zero até a fluência.');
-        state.mode = 'aula';
-        nextMessage = '__INICIAR__';
+        if (!p.testeHumor && !(p.licoesConcluidas > 0)) {
+          addBubble('system', '📝 Perfil de interesses salvo! Antes da aula, um teste de humor rapidinho. 🧪');
+          state.mode = 'teste';
+          p.teste = { n: 0, erros: 0, hist: [] };
+          nextMessage = '__TESTE__';
+        } else {
+          addBubble('system', '📝 Perfil de interesses salvo! Agora começa a aula, do zero até a fluência.');
+          state.mode = 'aula';
+          nextMessage = '__INICIAR__';
+        }
       }
       if (nextMessage) await live.finish(); // termina de falar antes de começar a aula
       else live.finish();
+      return;
+    }
+
+    // Teste de humor: conta os desafios e, no fim, salva o resultado e começa a aula.
+    if (state.mode === 'teste') {
+      const t = p.teste || (p.teste = { n: 0, erros: 0, hist: [] });
+      if (!isSystem && data.resultado !== 'neutro') { t.n++; if (data.resultado === 'erro') t.erros++; }
+      if (!isSystem) t.hist.push({ role: 'user', content: message });
+      t.hist.push({ role: 'assistant', content: JSON.stringify({ falas: data.falas, resultado: data.resultado, frase_alvo: data.frase_alvo || '' }) });
+      t.hist = t.hist.slice(-12);
+      if (data.resultado === 'acerto') { p.acertos++; state.errosSeguidos = 0; }
+      if (data.resultado === 'erro') { p.erros++; state.errosSeguidos++; }
+      p.raiva = data.raiva;
+      applyMood(p.raiva, data.expressao, data.resultado);
+      if (data.teste_concluido || t.n >= 6) {
+        p.testeHumor = { erros: t.erros, desafios: t.n, raiva: p.raiva, em: Date.now() };
+        delete p.teste;
+        addBubble('system', `🧪 Teste de humor concluído: ${t.erros} erro(s) em ${t.n} desafios. Agora começa a aula!`);
+        state.mode = 'aula';
+        state.errosSeguidos = 0;
+        nextMessage = '__INICIAR__';
+      }
+      state.progress[state.lang] = p;
+      updateHeader();
+      const salvar = { ...p }; delete salvar.teste;
+      saveProgress(state.user.uid, state.lang, salvar).catch(() => {});
+      if (nextMessage) await live.finish(); else live.finish();
       return;
     }
 
