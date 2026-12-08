@@ -58,6 +58,22 @@ export function geminiOn() {
   return !ate || Date.now() > ate;
 }
 
+let geminiErro = ''; // último motivo de falha da voz do Google (para mostrar na tela)
+
+/** Por que a voz do Google não está tocando agora (ou null se ela está ok). */
+export function geminiMotivo() {
+  if (geminiSemChave) return { tipo: 'sem-chave', texto: 'chave do Gemini não configurada no servidor' };
+  const ate = Number(localStorage.getItem(GEMINI_OFF) || 0);
+  if (ate && Date.now() < ate) {
+    const tipo = localStorage.getItem(GEMINI_OFF + '_tipo') || 'minuto';
+    const hora = new Date(ate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    return tipo === 'dia'
+      ? { tipo: 'cota-dia', texto: `a cota grátis de hoje acabou, volta às ${hora}` }
+      : { tipo: 'cota-minuto', texto: `muitas falas seguidas, volta às ${hora}` };
+  }
+  return geminiErro ? { tipo: 'erro', texto: geminiErro } : null;
+}
+
 function bloqueiaGemini(cota) {
   // Cota diária volta à meia-noite do horário do Pacífico (~5h da manhã em Brasília).
   let ate = Date.now() + 65_000;
@@ -67,6 +83,7 @@ function bloqueiaGemini(cota) {
     ate = d.getTime();
   }
   localStorage.setItem(GEMINI_OFF, String(ate));
+  localStorage.setItem(GEMINI_OFF + '_tipo', cota === 'dia' ? 'dia' : 'minuto');
 }
 
 async function chaveFala(body) {
@@ -106,7 +123,7 @@ async function geminiBusca(body, key, token, signal) {
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
   }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; });
-  if (!r) return null;
+  if (!r) { geminiErro = 'sem conexão com o servidor'; return null; }
   if (r.status === 501) { geminiSemChave = true; return null; }
   if (r.status === 429) {
     const j = await r.json().catch(() => ({}));
@@ -114,7 +131,15 @@ async function geminiBusca(body, key, token, signal) {
     window.dispatchEvent(new CustomEvent('jb-gemini-cota', { detail: j }));
     return null;
   }
-  if (!r.ok) { console.warn('voz do Google falhou', r.status, await r.text().catch(() => '')); return null; }
+  if (!r.ok) {
+    const txt = await r.text().catch(() => '');
+    let msg = txt;
+    try { msg = JSON.parse(txt).error || txt; } catch { /* texto puro */ }
+    geminiErro = `erro ${r.status}${msg ? ': ' + String(msg).slice(0, 160) : ''}`;
+    console.warn('voz do Google falhou', r.status, txt);
+    return null;
+  }
+  geminiErro = '';
   const blob = await r.blob();
   if (key) {
     if (geminiMemo.size > 20) geminiMemo.delete(geminiMemo.keys().next().value);
