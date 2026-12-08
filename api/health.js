@@ -1,6 +1,7 @@
 // Diagnóstico rápido: abra /api/health no navegador para ver se a configuração do servidor está ok.
 // Não mostra nenhuma chave, só se ela existe e se a Groq aceita.
 import { groqKey } from './_lib.js';
+import { geminiKey } from './_gemini.js';
 
 export default async function handler(req, res) {
   const out = {
@@ -8,6 +9,7 @@ export default async function handler(req, res) {
     groq_api_key: 'ausente',
     groq_model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b (padrão)',
     firebase_project_id: process.env.FIREBASE_PROJECT_ID || 'john-bat (padrão)',
+    gemini_tts: geminiKey() ? 'configurado (voz do Google)' : 'NÃO configurado: crie GEMINI_API_KEY na Vercel (chave grátis do Google AI Studio)',
     elevenlabs: process.env.ELEVENLABS_API_KEY ? 'configurado' : 'não configurado (usa Piper grátis no navegador)',
   };
   try {

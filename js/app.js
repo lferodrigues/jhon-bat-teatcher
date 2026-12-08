@@ -3,8 +3,8 @@ import {
 } from './firebase.js';
 import { LANGUAGES, LEVELS, HUMORES, levelIndex, idade, flagImg } from './curriculum.js';
 import { createBat, followCursor, moodFromAnger, setStorm } from './bat.js';
-import { speakSegments, stopSpeaking, Recorder, blobToBase64, splitText, SpeechListener } from './voice.js';
-import { warmup as warmupVoices, status as voiceStatus, prefetch as prefetchVoice, prepare as prepareVoices } from './piper-voice.js';
+import { speakSegments, stopSpeaking, Recorder, blobToBase64, splitText, SpeechListener, geminiOn } from './voice.js';
+import { status as voiceStatus, prefetch as prefetchVoice } from './piper-voice.js';
 import { mountProfileFields } from './profile-form.js';
 
 const $ = (s) => document.querySelector(s);
@@ -439,6 +439,12 @@ const warnedVoices = new Set();
 // Mostra qual voz está tocando (e, se a humanizada falhou, o motivo).
 function showEngine(kind, code) {
   const el = $('#voice-engine');
+  if (kind === 'google') {
+    el.className = 'voice-engine good';
+    el.textContent = '🎙️ Voz humanizada (Google)';
+    el.title = 'Voz do Gemini TTS do Google';
+    return;
+  }
   const st = voiceStatus(code, state.profile.persona);
   const nomeLang = code === 'pt' ? 'português' : LANGUAGES[code]?.nome.toLowerCase();
   if (kind === 'piper' || kind === 'api') {
@@ -462,20 +468,12 @@ function showEngine(kind, code) {
   }
 }
 
-let opening = false;
-async function openClass(lang) {
-  if (opening) return;
-  opening = true;
-  try {
-    // Baixa (só na primeira vez) a voz deste idioma + a de português do professor.
-    await loadVoicesScreen(['pt', lang]);
-  } finally { opening = false; }
+function openClass(lang) {
   state.lang = lang;
   state.errosSeguidos = 0;
   const p = prog(lang);
   p.raiva = Math.max(0, (p.raiva || 0) - 30); // o morcego descansou desde a última aula
   state.progress[lang] = p;
-  warmupVoices(['pt', lang], state.profile.persona, true); // garante as vozes desta aula prontas
 
   $('#class-bat').innerHTML = '';
   classBat = createBat(state.profile.persona);
@@ -558,6 +556,7 @@ async function readChat(r, onFala) {
 function liveSpeaker() {
   const id = ++call.speechId;
   const spoken = [];
+  const buffered = [];
   let chain = Promise.resolve();
   let started = false;
   return {
@@ -565,18 +564,24 @@ function liveSpeaker() {
       spoken.push(f);
       state.lastSegments = spoken.slice();
       if (state.muted) return;
-      const code = f.idioma === 'alvo' ? state.lang : 'pt';
-      for (const t of splitText(f.texto.replace(/[*_#`]/g, ''))) prefetchVoice(t, code, state.profile.persona, f.idioma === 'alvo' ? 'alvo' : 'pt');
+      const google = geminiOn();
+      if (!google) {
+        const code = f.idioma === 'alvo' ? state.lang : 'pt';
+        for (const t of splitText(f.texto.replace(/[*_#`]/g, ''))) prefetchVoice(t, code, state.profile.persona, f.idioma === 'alvo' ? 'alvo' : 'pt');
+      }
       if (!started) {
         started = true;
         if (isListening()) { listener.abort(); if (recorder.recording) recorder.stop(); call.listening = false; }
         setMicState('wait');
         setStatus(`${teacherName()} está falando...`);
       }
+      // Voz do Google: espera a fala inteira e pede o áudio de uma vez só (fluido e gasta pouca cota).
+      if (google) { buffered.push(f); return; }
       chain = chain.then(() => (id === call.speechId ? speakAll([f], false) : null)).catch(() => {});
     },
     count: () => spoken.length,
     async finish() {
+      if (buffered.length && !state.muted && id === call.speechId) chain = chain.then(() => speakAll(buffered.splice(0), false)).catch(() => {});
       await chain;
       afterSpeech(id);
     },
@@ -814,73 +819,11 @@ window.addEventListener('jb-voice-progress', (e) => {
   el.textContent = `🎧 Baixando a voz humanizada: ${avg}% (só na primeira vez, depois fica salva)`;
 });
 
-// ---------- Tela de carregamento: baixa as vozes do idioma da aula antes de entrar ----------
-async function loadVoicesScreen(langs) {
-  const persona = state.profile.persona;
-  langs = [...new Set(langs)];
-  // Já estão prontas nesta visita: entra direto, sem tela.
-  if (langs.every((l) => ['ready', 'none'].includes(voiceStatus(l, persona).state))) return;
-  const rows = {};
-  const pcts = {};
-  $('#vl-rows').innerHTML = '';
-  const bat = createBat(persona);
-  $('#vl-bat').innerHTML = '';
-  $('#vl-bat').appendChild(bat.el);
-  bat.setMood('feliz');
-  for (const l of [...new Set(langs)]) {
-    const nome = l === 'pt' ? 'Português (explicações)' : LANGUAGES[l].nome;
-    const flag = l === 'pt' ? '<img class="flag-img" src="/img/flags/br.svg" alt="" width="34" height="26" />' : flagImg(l);
-    const row = document.createElement('div');
-    row.className = 'vl-row';
-    row.innerHTML = `${flag}<div><div class="name">${esc(nome)}</div><div class="bar"><i></i></div><div class="err"></div></div><span class="st">0%</span>`;
-    $('#vl-rows').appendChild(row);
-    rows[l] = row;
-  }
-  const update = (lang, info) => {
-    const row = rows[lang];
-    if (!row) return;
-    row.classList.toggle('ok', info.state === 'ready' || info.state === 'none');
-    row.classList.toggle('bad', info.state === 'broken');
-    if (info.state === 'loading') { pcts[lang] = info.pct || 0; row.querySelector('.st').textContent = `${pcts[lang]}%`; row.querySelector('.bar i').style.width = `${pcts[lang]}%`; }
-    if (info.state === 'ready') { pcts[lang] = 100; row.querySelector('.st').textContent = '✓ pronta'; }
-    if (info.state === 'none') { pcts[lang] = 100; row.querySelector('.st').textContent = '✓ navegador'; row.title = 'Não existe voz humanizada grátis com esse gênero nesse idioma'; }
-    if (info.state === 'broken') {
-      pcts[lang] = 100;
-      row.querySelector('.st').textContent = '✗ falhou';
-      row.querySelector('.err').textContent = info.error || 'erro desconhecido';
-      $('#vl-retry').classList.remove('hidden');
-    }
-    const vals = Object.keys(rows).map((k) => pcts[k] || 0);
-    const total = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
-    $('#vl-bar').style.width = total + '%';
-    $('#vl-pct').textContent = total + '%';
-    if (total > 0 && total < 100) $('#vl-title').textContent = 'Baixando as vozes 🎧';
-  };
-  const nomeAula = LANGUAGES[langs.find((l) => l !== 'pt')]?.nome;
-  $('#vl-title').textContent = nomeAula ? `Preparando a aula de ${nomeAula} 🎧` : 'Preparando as vozes 🎧';
-  $('#vl-bar').style.width = '0%';
-  $('#vl-pct').textContent = '0%';
-  $('#vl-retry').classList.add('hidden');
-  $('#vl-skip').classList.add('hidden');
-  show('voice-loader');
-  let skipTimer;
-  const skip = new Promise((resolve) => {
-    skipTimer = setTimeout(() => $('#vl-skip').classList.remove('hidden'), 15000);
-    $('#vl-skip').onclick = () => resolve('skip');
-  });
-  // Tentar de novo: continua de onde parou (os pedaços já baixados ficam salvos).
-  const retry = new Promise((resolve) => { $('#vl-retry').onclick = () => resolve('retry'); });
-  let r = await Promise.race([prepareVoices(langs, persona, update), skip, retry]);
-  if (r !== 'skip' && r !== 'retry' && !$('#vl-retry').classList.contains('hidden')) {
-    $('#vl-title').textContent = 'Algumas vozes falharam 😕';
-    $('#vl-skip').classList.remove('hidden');
-    r = await Promise.race([skip, retry]);
-  }
-  clearTimeout(skipTimer);
-  if (r === 'retry') return loadVoicesScreen(langs);
-  $('#vl-title').textContent = 'Vozes prontas! 🦇';
-  await new Promise((r) => setTimeout(r, 400));
-}
+window.addEventListener('jb-gemini-cota', (e) => {
+  toast(e.detail?.cota === 'dia'
+    ? 'A cota grátis de hoje da voz do Google acabou. Até amanhã o professor usa a voz reserva.'
+    : 'Muitas falas seguidas para a voz do Google. Usando a voz reserva por 1 minuto.');
+});
 
 // ---------- Início ----------
 onAuthStateChanged(auth, async (user) => {
