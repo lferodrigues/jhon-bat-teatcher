@@ -16,11 +16,24 @@ export const PIPER_VOICES = {
   ko: { john: null, mary: null },
 };
 
-// Vozes que não estão no espelho padrão da biblioteca: caminho completo.
+// Todas as vozes vêm do repositório oficial do Piper (rhasspy) no Hugging Face.
+const rh = (id) => {
+  const [loc, name, q] = id.split('-');
+  return `${RH}${loc.split('_')[0]}/${loc}/${name}/${q}/${id}.onnx`;
+};
 const EXTRA_PATHS = {
   'pt_BR-dii': 'https://huggingface.co/OpenVoiceOS/pipertts_pt-BR_dii/resolve/main/dii_pt-BR.onnx', // voz feminina (CC BY-NC-ND, TigreGotico)
-  'es_AR-daniela-high': RH + 'es/es_AR/daniela/high/es_AR-daniela-high.onnx',
-  'it_IT-paola-medium': RH + 'it/it_IT/paola/medium/it_IT-paola-medium.onnx',
+};
+for (const v of Object.values(PIPER_VOICES)) {
+  for (const id of [v.john, v.mary]) if (id && !EXTRA_PATHS[id]) EXTRA_PATHS[id] = rh(id);
+}
+
+// Motor da voz servido pelo próprio site (sem depender de CDN).
+const BASE = new URL('./vendor/', import.meta.url).href;
+const WASM_PATHS = {
+  onnxWasm: BASE + 'ort/',
+  piperWasm: BASE + 'piper/piper_phonemize.wasm',
+  piperData: BASE + 'piper/piper_phonemize.data',
 };
 
 let libPromise = null;
@@ -37,13 +50,25 @@ function lib() {
 const sessions = new Map(); // voiceId -> Promise<TtsSession>
 const ready = new Map(); // voiceId -> TtsSession já carregada
 const broken = new Set();
-const SYNTH_TIMEOUT = 15000;
+const errors = new Map(); // voiceId -> mensagem do erro (para mostrar na tela)
+const progress = new Map(); // voiceId -> % baixado
+const SYNTH_TIMEOUT = 45000;
 
 function emitProgress(voiceId, p) {
   if (!p || !p.total || !String(p.url).endsWith('.onnx')) return;
-  window.dispatchEvent(new CustomEvent('jb-voice-progress', {
-    detail: { voiceId, pct: Math.min(100, Math.round((p.loaded / p.total) * 100)) },
-  }));
+  const pct = Math.min(99, Math.round((p.loaded / p.total) * 100));
+  progress.set(voiceId, pct);
+  window.dispatchEvent(new CustomEvent('jb-voice-progress', { detail: { voiceId, pct } }));
+}
+
+/** Situação da voz humanizada de um idioma: none | loading | ready | broken. */
+export function status(lang, persona) {
+  const v = PIPER_VOICES[lang];
+  const id = v ? v[persona === 'mary' ? 'mary' : 'john'] : null;
+  if (!id || !supported()) return { state: 'none' };
+  if (broken.has(id)) return { state: 'broken', id, error: errors.get(id) || 'erro desconhecido' };
+  if (ready.has(id)) return { state: 'ready', id };
+  return { state: sessions.has(id) ? 'loading' : 'idle', id, pct: progress.get(id) || 0 };
 }
 
 export function voiceFor(lang, persona) {
@@ -55,8 +80,15 @@ export function voiceFor(lang, persona) {
 function session(voiceId) {
   if (!sessions.has(voiceId)) {
     const p = lib().then(async (m) => {
-      const s = new m.TtsSession({ voiceId, progress: (pr) => emitProgress(voiceId, pr) });
+      const s = new m.TtsSession({
+        voiceId,
+        wasmPaths: WASM_PATHS,
+        progress: (pr) => emitProgress(voiceId, pr),
+        logger: (msg) => console.debug('Piper:', msg),
+      });
       await s.waitReady;
+      // aquece o motor (phonemizer + primeira inferência) para a 1ª fala sair rápida
+      await s.predict('Olá.').catch((e) => { throw e; });
       ready.set(voiceId, s);
       console.info('Piper: voz pronta', voiceId);
       window.dispatchEvent(new CustomEvent('jb-voice-progress', { detail: { voiceId, pct: 100, ready: true } }));
@@ -64,6 +96,7 @@ function session(voiceId) {
     });
     p.catch((e) => {
       console.warn('Piper: voz indisponível', voiceId, e);
+      errors.set(voiceId, String(e?.message || e).slice(0, 160));
       broken.add(voiceId);
       sessions.delete(voiceId);
       window.dispatchEvent(new CustomEvent('jb-voice-progress', { detail: { voiceId, pct: 100, failed: true } }));
@@ -73,12 +106,15 @@ function session(voiceId) {
   return sessions.get(voiceId);
 }
 
-/** Começa a baixar/carregar as vozes antes de precisar delas. */
+/** Começa a baixar/carregar as vozes antes de precisar delas, uma de cada vez (a 1ª fica pronta antes). */
+let chain = Promise.resolve();
 export function warmup(langs, persona) {
   if (!supported()) return;
   for (const l of langs) {
     const id = voiceFor(l, persona);
-    if (id) session(id).catch(() => {});
+    if (id && !sessions.has(id) && !ready.has(id)) {
+      chain = chain.then(() => session(id)).catch(() => {});
+    }
   }
 }
 
@@ -87,15 +123,23 @@ export function supported() {
 }
 
 /**
- * Gera o áudio (Blob WAV) de um trecho, ou null se a voz Piper ainda não estiver pronta.
- * Nunca espera o download: enquanto a voz baixa, o app fala com a voz do navegador.
+ * Gera o áudio (Blob WAV) de um trecho com a voz humanizada.
+ * Se a voz ainda estiver baixando, espera até `waitMs` (a tela mostra o progresso).
+ * Devolve null quando não existe voz humanizada para o caso ou ela falhou.
  */
-export async function synth(text, lang, persona) {
+export async function synth(text, lang, persona, waitMs = 0) {
   if (!supported()) return null;
   const id = voiceFor(lang, persona);
   if (!id) return null;
-  const s = ready.get(id);
-  if (!s) { session(id).catch(() => {}); return null; }
+  let s = ready.get(id);
+  if (!s) {
+    const p = session(id);
+    if (!waitMs) { p.catch(() => {}); return null; }
+    let t;
+    s = await Promise.race([p, new Promise((r) => { t = setTimeout(() => r(null), waitMs); })]).catch(() => null);
+    clearTimeout(t);
+    if (!s) return null;
+  }
   let timer;
   try {
     return await Promise.race([
@@ -103,9 +147,12 @@ export async function synth(text, lang, persona) {
       new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('tempo esgotado')), SYNTH_TIMEOUT); }),
     ]);
   } catch (e) {
-    console.warn('Piper falhou, usando voz do navegador', id, e);
-    broken.add(id);
-    ready.delete(id);
+    console.warn('Piper falhou nesta frase', id, e);
+    if (e?.message !== 'tempo esgotado') {
+      errors.set(id, String(e?.message || e).slice(0, 160));
+      broken.add(id);
+      ready.delete(id);
+    }
     return null;
   } finally {
     clearTimeout(timer);

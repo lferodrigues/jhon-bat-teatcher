@@ -187,6 +187,7 @@ async function readBlob(url) {
 async function fetchBlob(url, callback) {
   var _a;
   const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status} ao baixar ${url.split("/").at(-1)}`);
   const reader = (_a = res.body) == null ? void 0 : _a.getReader();
   const contentLength = +(res.headers.get("Content-Length") ?? 0);
   let receivedLength = 0;
@@ -261,7 +262,7 @@ const _TtsSession = class _TtsSession {
     // @ts-ignore-next-line
     __privateAdd(this, _logger);
     var _a;
-    if (_TtsSession._instance) {
+    if (false) { // [Jhon Bat] sem singleton: cada voz (pt e idioma-alvo) tem a sua sessão
       logger == null ? void 0 : logger("Reusing session for TTS!");
       _TtsSession._instance.voiceId = voiceId ?? _TtsSession._instance.voiceId;
       __privateSet(_TtsSession._instance, _progressCallback, progress ?? __privateGet(_TtsSession._instance, _progressCallback));
@@ -296,7 +297,7 @@ const _TtsSession = class _TtsSession {
     if (ort.env) {
       if ("allowLocalModels" in ort.env) ort.env.allowLocalModels = false;
       if (ort.env.wasm) {
-        ort.env.wasm.numThreads = navigator.hardwareConcurrency;
+        ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
         ort.env.wasm.wasmPaths = __privateGet(this, _wasmPaths).onnxWasm;
       }
     }
@@ -365,13 +366,16 @@ _logger = new WeakMap();
 _TtsSession_instances = new WeakSet();
 predictChunk_fn = async function(text) {
   const input = JSON.stringify([{ text: text.trim() }]);
-  const phonemeIds = await new Promise(async (resolve) => {
+  const assets = await phonemizerAssets(__privateGet(this, _wasmPaths));
+  const phonemeIds = await new Promise(async (resolve, reject) => {
     const module = await __privateGet(this, _createPiperPhonemize).call(this, {
+      wasmBinary: assets.wasm,
+      getPreloadedPackage: () => assets.data.slice(0),
       print: (data) => {
-        resolve(JSON.parse(data).phoneme_ids);
+        try { resolve(JSON.parse(data).phoneme_ids); } catch (e) { reject(e); }
       },
       printErr: (message) => {
-        throw new Error(message);
+        console.warn("piper phonemize:", message);
       },
       locateFile: (url) => {
         if (url.endsWith(".wasm")) return __privateGet(this, _wasmPaths).piperWasm;
@@ -415,6 +419,20 @@ predictChunk_fn = async function(text) {
 __publicField(_TtsSession, "WASM_LOCATIONS", DEFAULT_WASM_PATHS);
 __publicField(_TtsSession, "_instance", null);
 let TtsSession = _TtsSession;
+// [Jhon Bat] baixa o phonemizer (wasm + dados do espeak) uma vez só e reaproveita em cada frase.
+let phonemizerPromise = null;
+function phonemizerAssets(paths) {
+  if (!phonemizerPromise) {
+    const get = (u) => fetch(u).then((r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status} em ${u}`);
+      return r.arrayBuffer();
+    });
+    phonemizerPromise = Promise.all([get(paths.piperWasm), get(paths.piperData)])
+      .then(([wasm, data]) => ({ wasm, data }));
+    phonemizerPromise.catch(() => { phonemizerPromise = null; });
+  }
+  return phonemizerPromise;
+}
 const INFERENCE_PROGRESS_URL = "tts://inference-progress";
 const MAX_CHUNK_LENGTH = 400;
 function splitIntoChunks(text, maxLength = MAX_CHUNK_LENGTH) {

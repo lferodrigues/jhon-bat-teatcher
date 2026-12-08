@@ -4,7 +4,7 @@ import {
 import { LANGUAGES, LEVELS, HUMORES, levelIndex, idade, flagImg } from './curriculum.js';
 import { createBat, followCursor, moodFromAnger, setStorm } from './bat.js';
 import { speakSegments, stopSpeaking, Recorder, blobToBase64 } from './voice.js';
-import { warmup as warmupVoices } from './piper-voice.js';
+import { warmup as warmupVoices, status as voiceStatus } from './piper-voice.js';
 import { mountProfileFields } from './profile-form.js';
 
 const $ = (s) => document.querySelector(s);
@@ -102,6 +102,8 @@ function renderDashboard() {
     grid.appendChild(card);
   }
   show('dashboard');
+  // Já vai baixando as vozes humanizadas enquanto o aluno escolhe o idioma.
+  warmupVoices(['pt', ...Object.values(state.profile.idiomas || {})], persona);
 }
 
 // ---------- Configurações ----------
@@ -381,7 +383,35 @@ async function speakAll(falas, slow) {
     slow,
     getToken: () => state.user.getIdToken(),
     onTalk: (on) => { classBat?.talk(on); document.body.classList.toggle('speaking', on); },
+    onEngine: (kind, code) => showEngine(kind, code),
   });
+}
+
+const warnedVoices = new Set();
+// Mostra qual voz está tocando (e, se a humanizada falhou, o motivo).
+function showEngine(kind, code) {
+  const el = $('#voice-engine');
+  const st = voiceStatus(code, state.profile.persona);
+  const nomeLang = code === 'pt' ? 'português' : LANGUAGES[code]?.nome.toLowerCase();
+  if (kind === 'piper' || kind === 'api') {
+    el.className = 'voice-engine good';
+    el.textContent = `🎙️ Voz humanizada (${nomeLang})`;
+    el.title = kind === 'api' ? 'Voz por API' : `Voz neural ${st.id || ''} rodando no seu navegador`;
+    return;
+  }
+  el.className = 'voice-engine warn';
+  if (st.state === 'broken') {
+    el.textContent = `🤖 Voz do navegador (${nomeLang}): a humanizada falhou`;
+    el.title = st.error;
+    console.warn('Voz humanizada falhou:', st.id, st.error);
+    if (!warnedVoices.has(st.id)) warnedVoices.add(st.id), toast(`A voz humanizada (${nomeLang}) falhou: ${st.error}`);
+  } else if (st.state === 'none') {
+    el.textContent = `🤖 Voz do navegador (${nomeLang}): sem voz humanizada ${state.profile.persona === 'mary' ? 'feminina' : 'masculina'} grátis`;
+    el.title = '';
+  } else {
+    el.textContent = `🤖 Voz do navegador (${nomeLang}): a humanizada ainda está carregando`;
+    el.title = '';
+  }
 }
 
 function openClass(lang) {
@@ -635,10 +665,15 @@ window.addEventListener('jb-voice-progress', (e) => {
   const { voiceId, pct, ready, failed } = e.detail;
   if (ready || failed) voiceLoads.delete(voiceId); else voiceLoads.set(voiceId, pct);
   const el = $('#voice-status');
-  if (!voiceLoads.size) { el.classList.add('hidden'); return; }
+  if (!voiceLoads.size) {
+    el.classList.add('hidden');
+    if ($('#call-status').textContent.startsWith('🎧')) setStatus(state.busy ? 'Pensando... 🦇' : ouvidos());
+    return;
+  }
   const avg = Math.round([...voiceLoads.values()].reduce((a, b) => a + b, 0) / voiceLoads.size);
   el.classList.remove('hidden');
-  el.textContent = `🎧 Baixando a voz do professor: ${avg}% (só na primeira vez)`;
+  el.textContent = `🎧 Baixando a voz humanizada: ${avg}% (só na primeira vez, depois fica salva)`;
+  setStatus(`🎧 Baixando a voz humanizada: ${avg}%`);
 });
 
 // ---------- Início ----------
