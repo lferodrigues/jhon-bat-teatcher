@@ -579,3 +579,17 @@ svg.bat { pointer-events: none; } /* o morcego voa por cima de botões; não pod
 .pwa-x { position: absolute; top: 10px; right: 12px; background: none; border: 0; color: var(--muted, #aaa); font-size: 1.1rem; cursor: pointer; }
 .pwa-ico { font-size: 1rem; }
 [hidden] { display: none !important; }
+
+/* Morcego pensando: aparece na hora em que o aluno termina, até a voz sair */
+body.thinking .bat-halo::after { border: 3px dashed rgba(167, 139, 250, .75); animation: pensa-gira 1.6s linear infinite; }
+body.thinking .bat-halo .bat-box { animation: pensa-bob 1s ease-in-out infinite; }
+body.thinking .bat-halo::before {
+  content: ''; position: absolute; top: -6px; right: 10px; width: 46px; height: 14px; z-index: 2;
+  background: radial-gradient(circle, #ffd166 45%, transparent 50%) 0 50% / 14px 14px no-repeat,
+              radial-gradient(circle, #ffd166 45%, transparent 50%) 16px 50% / 14px 14px no-repeat,
+              radial-gradient(circle, #ffd166 45%, transparent 50%) 32px 50% / 14px 14px no-repeat;
+  animation: pensa-pisca 1s steps(3, end) infinite;
+}
+@keyframes pensa-gira { to { transform: rotate(360deg); } }
+@keyframes pensa-bob { 50% { transform: translateY(-6px) rotate(-3deg); } }
+@keyframes pensa-pisca { 0% { clip-path: inset(0 66% 0 0); } 100% { clip-path: inset(0 -1% 0 0); } }
