@@ -49,6 +49,7 @@ let warnedAutoplay = false;
 const GEMINI_OFF = 'jb_gemini_off_ate';
 let geminiSemChave = false;
 const geminiMemo = new Map(); // fala -> Blob (para o "repetir" e o "devagar" não gastarem cota)
+const geminiVoando = new Map(); // fala -> Promise<Blob> já pedida (pré-busca e fala usam o mesmo pedido)
 
 /** true enquanto a voz do Google estiver disponível (sem chave ou cota esgotada = false). */
 export function geminiOn() {
@@ -82,12 +83,26 @@ async function geminiFala(segments, opts, token, signal) {
   };
   const key = await chaveFala(body).catch(() => null);
   if (key && geminiMemo.has(key)) return geminiMemo.get(key);
+  if (key && geminiVoando.has(key)) return geminiVoando.get(key);
+  const pr = geminiBusca(body, key, token, signal);
+  if (!key) return pr;
+  geminiVoando.set(key, pr);
+  try { return await pr; } finally { geminiVoando.delete(key); }
+}
+
+/** Já pede a voz do Google de uma fala que vai tocar daqui a pouco (sem esperar a atual terminar). */
+export function preGemini(segments, opts) {
+  if (!geminiOn() || !opts.getToken || !segments.some((s) => s.texto?.trim())) return;
+  Promise.resolve(opts.getToken()).then((t) => t && geminiFala(segments, opts, t)).catch(() => {});
+}
+
+async function geminiBusca(body, key, token, signal) {
   const cacheUrl = key && `${location.origin}/__voz-google/${key}`;
   const cache = key && self.caches ? await caches.open('jhonbat-falas-v1').catch(() => null) : null;
   const hit = cache && await cache.match(cacheUrl).catch(() => null);
   if (hit) { const b = await hit.blob(); geminiMemo.set(key, b); return b; }
   const r = await fetch('/api/tts', {
-    method: 'POST', signal,
+    method: 'POST', signal: key ? undefined : signal, // pedido compartilhado: não cancela no meio (o áudio fica no cache)
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
   }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; });
@@ -224,12 +239,12 @@ export async function speakSegments(segments, opts) {
 
   // 1º: voz do Google, a fala inteira de uma vez (fluida e com a mesma entonação do começo ao fim).
   if (token && geminiOn() && segments.some((s) => s.texto?.trim())) {
-    opts.onTalk?.(true);
     try {
       const blob = await geminiFala(segments, opts, token, ctl.signal);
       if (my !== speakToken) return;
       if (blob) {
         opts.onEngine?.('google', opts.langCode);
+        opts.onTalk?.(true); // a boca só mexe quando o som sai de verdade
         await playBlob(blob);
         return;
       }
@@ -421,6 +436,8 @@ export class SpeechListener {
       }
       lastInterim = (finalText + interim).trim();
       onInterim?.(lastInterim);
+      // Frase fechada pelo navegador: entrega já, sem esperar o "fim" do reconhecimento (ganha uns 300–800 ms).
+      if (finalText.trim() && !interim) { finish(onFinal, finalText.trim()); try { rec.stop(); } catch { /* já parou */ } }
     };
     rec.onerror = (e) => {
       if (e.error === 'no-speech' || e.error === 'aborted') return finish(onNoSpeech);

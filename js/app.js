@@ -4,7 +4,7 @@ import {
 } from './firebase.js';
 import { LANGUAGES, LEVELS, HUMORES, levelIndex, idade, flagImg } from './curriculum.js';
 import { createBat, followCursor, moodFromAnger, setStorm } from './bat.js';
-import { speakSegments, stopSpeaking, Recorder, blobToBase64, splitText, SpeechListener, geminiOn } from './voice.js';
+import { speakSegments, stopSpeaking, Recorder, blobToBase64, splitText, SpeechListener, geminiOn, preGemini } from './voice.js';
 import { status as voiceStatus, prefetch as prefetchVoice } from './piper-voice.js';
 import { mountProfileFields } from './profile-form.js';
 
@@ -383,6 +383,7 @@ function startCall() {
 }
 
 function endCall() {
+  pensando(false);
   clearInterval(call.timer);
   call.timer = null;
   if (call.usoTimer) { clearInterval(call.usoTimer); call.usoTimer = null; salvaUso(); }
@@ -416,6 +417,7 @@ $('#call-humor').addEventListener('change', async (e) => {
 
 // Depois que o professor fala, o microfone abre sozinho (como numa chamada).
 function afterSpeech(id) {
+  if (id === call.speechId) pensando(false);
   if (id !== call.speechId || !call.timer || state.busy) return;
   if (call.auto && !state.muted && Recorder.supported()) startListening(true);
   else { setStatus(ouvidos()); setMicState('closed'); }
@@ -495,17 +497,45 @@ async function speak(falas, slow = false) {
   }
 }
 
-async function speakAll(falas, slow) {
-  await speakSegments(falas, {
+function voiceOpts(slow) {
+  return {
     targetLang: LANGUAGES[state.lang].voz,
     langCode: state.lang,
     raiva: prog(state.lang).raiva || 0,
     persona: state.profile.persona,
     slow,
     getToken: () => state.user.getIdToken(),
-    onTalk: (on) => { classBat?.talk(on); document.body.classList.toggle('speaking', on); },
+    onTalk: (on) => {
+      if (on) pensando(false);
+      if (on && call.t0) { console.info('Jhon Bat: começou a falar em', Math.round(performance.now() - call.t0), 'ms'); call.t0 = 0; }
+      classBat?.talk(on); document.body.classList.toggle('speaking', on);
+    },
     onEngine: (kind, code) => showEngine(kind, code),
-  });
+  };
+}
+
+const pausaFala = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Voz do Google em duas partes: a 1ª fala (curtinha) sai sozinha para o professor começar logo,
+ * e o resto vem num 2º pedido que já foi feito enquanto a 1ª toca.
+ */
+async function speakAll(falas, slow) {
+  const o = voiceOpts(slow);
+  if (!geminiOn() || falas.length < 2) { await speakSegments(falas, o); return; }
+  const id = call.speechId;
+  const [primeira, ...resto] = falas;
+  preGemini(resto, o);
+  await speakSegments([primeira], o);
+  if (id !== call.speechId) return;
+  await pausaFala(primeira.idioma !== resto[0].idioma ? 450 : 250);
+  if (id !== call.speechId) return;
+  await speakSegments(resto, o);
+}
+
+/** Morcego "pensando" na hora em que o aluno termina de falar, até a voz sair. */
+function pensando(on) {
+  document.body.classList.toggle('thinking', !!on);
 }
 
 const warnedVoices = new Set();
@@ -668,13 +698,26 @@ function liveSpeaker() {
         setMicState('wait');
         setStatus(`${teacherName()} está falando...`);
       }
-      // Voz do Google: espera a fala inteira e pede o áudio de uma vez só (fluido e gasta pouca cota).
-      if (google) { buffered.push(f); return; }
+      // Voz do Google: a 1ª fala já vai sozinha (o professor começa logo); o resto vai junto num 2º pedido.
+      if (google) {
+        if (spoken.length === 1) chain = chain.then(() => (id === call.speechId ? speakSegments([f], voiceOpts(false)) : null)).catch(() => {});
+        else buffered.push(f);
+        return;
+      }
       chain = chain.then(() => (id === call.speechId ? speakAll([f], false) : null)).catch(() => {});
     },
     count: () => spoken.length,
     async finish() {
-      if (buffered.length && !state.muted && id === call.speechId) chain = chain.then(() => speakAll(buffered.splice(0), false)).catch(() => {});
+      if (buffered.length && !state.muted && id === call.speechId) {
+        const resto = buffered.splice(0);
+        const o = voiceOpts(false);
+        preGemini(resto, o); // pede o áudio já, enquanto a 1ª fala ainda toca
+        const troca = spoken[0].idioma !== resto[0].idioma;
+        chain = chain
+          .then(() => (id === call.speechId ? pausaFala(troca ? 450 : 250) : null))
+          .then(() => (id === call.speechId ? speakSegments(resto, o) : null))
+          .catch(() => {});
+      }
       await chain;
       afterSpeech(id);
     },
@@ -690,6 +733,8 @@ async function send(message) {
   if (!isSystem) addBubble('me', esc(message));
   const typing = addBubble('typing', `${teacherName()} está pensando... 🦇`);
   setStatus('Pensando... 🦇');
+  pensando(true);
+  call.t0 = performance.now();
   setMicState('wait');
   const p = prog(state.lang);
   const entrevista = state.mode === 'entrevista';
@@ -802,6 +847,7 @@ async function send(message) {
     live.finish(); // fala sem travar o aluno: ele pode responder a qualquer momento
   } catch (err) {
     typing.remove();
+    pensando(false);
     addBubble('system', '⚠️ ' + esc(err.message || 'Erro inesperado.'));
     setStatus('⚠️ ' + (err.message || 'Erro inesperado.'));
     setMicState('closed');
