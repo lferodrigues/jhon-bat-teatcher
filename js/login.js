@@ -105,7 +105,7 @@ $('#form-cadastro').addEventListener('submit', async (e) => {
       await updateProfile(user, { displayName: `${data.nome} ${data.sobrenome}` });
     }
     await saveProfile(user.uid, { ...data, email: user.email || '' });
-    location.replace('/app');
+    location.replace('/app?boasvindas=1');
   } catch (err) {
     msg(f, authErrorPt(err));
   } finally {

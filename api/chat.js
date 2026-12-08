@@ -40,6 +40,7 @@ COMO CONDUZIR A AULA:
 
 ESTADO ATUAL: raiva = ${p.raiva | 0}/100, erros seguidos = ${p.errosSeguidos | 0}. Raiva máxima permitida neste humor: ${HUMORES[humor].raivaMax}.
 Atualize a raiva: acerto reduz de 10 a 25; erro aumenta de 10 a 30 (mais quanto mais erros seguidos e quanto mais bravo o humor); neutro mantém. Nunca passe do máximo permitido.
+${interessesTexto(p.interesses)}
 ${p.notas ? `ANOTAÇÕES SOBRE O ALUNO (de aulas anteriores): ${p.notas}` : ''}
 
 RESPONDA SOMENTE com um objeto JSON válido, neste formato:
@@ -55,6 +56,63 @@ RESPONDA SOMENTE com um objeto JSON válido, neste formato:
 Regra das falas: use "idioma": "pt" para trechos em português e "idioma": "alvo" APENAS para trechos inteiramente em ${lang.nome} (eles serão lidos por uma voz nativa). Não misture os dois idiomas na mesma fala, exceto romanização/pinyin/transliteração entre parênteses.`;
 }
 
+function clip(v, n = 300) { return typeof v === 'string' ? v.slice(0, n) : ''; }
+
+function interessesTexto(i) {
+  if (!i || typeof i !== 'object') return '';
+  return `PERFIL E INTERESSES DO ALUNO (colhidos na entrevista inicial). Use isso para PERSONALIZAR a aula: escolha vocabulário, exemplos, diálogos e situações ligados a esses gostos (ex.: trechos e títulos de músicas dos artistas que ele curte, pratos típicos, situações de viagem ou do trabalho dele), sem fugir do tema da lição:
+- Gosta de: ${clip(i.gostos)}
+- Música: ${clip(i.musica)}
+- Artistas/bandas: ${clip(i.artistas)}
+- Objetivo: ${clip(i.objetivo)}
+- Resumo: ${clip(i.resumo, 500)}`;
+}
+
+function interviewPrompt(p) {
+  const lang = LANGUAGES[p.lang];
+  const persona = p.persona === 'mary' ? 'Mary Bat, uma morcega professora de idiomas' : 'John Bat, um morcego professor de idiomas';
+  const tom = Number(p.humor) >= 4
+    ? 'Seu humor é de professor ranzinza e impaciente, faça piadas de mau humor, mas NESTA conversa inicial não xingue: o aluno ainda não errou nada.'
+    : 'Seu humor é simpático e acolhedor.';
+  return `Você é ${persona}, da plataforma "Jhon Bat — o seu professor de idiomas". ${tom}
+${p.nome || 'O aluno'} acabou de se cadastrar para aprender ${lang.nome} (${lang.nativo}) do zero até a fluência. ANTES da primeira aula, faça uma entrevista curta, em PORTUGUÊS, para conhecer o aluno e personalizar as aulas.
+
+Descubra, fazendo UMA pergunta por vez (no máximo 6 perguntas no total):
+1. O que ele mais gosta ou tem curiosidade sobre os países/cultura onde se fala ${lang.nome}${p.lang === 'la' ? ' (para o latim: Roma Antiga, mitologia, história, Igreja, direito, filosofia, etimologia...)' : ''}: culinária, música, filmes/séries, esportes, história, games, turismo, etc.
+2. Se ele gosta de música: quais estilos, e quais bandas ou cantores desse idioma ele curte. Se ele não conhecer nenhum, sugira 3 ou 4 nomes famosos do estilo que ele gosta e pergunte se conhece ou quer conhecer.
+3. Por que ele quer aprender: uso pessoal, viagem (para onde?), profissional (qual área?), estudos, etc.
+Adapte as perguntas às respostas (ex.: se ele disser culinária, pergunte que pratos ele gosta).
+
+Seja breve (até 40 palavras por turno), natural e divertido, com uma ou outra piada de morcego. Quando já tiver as três informações, agradeça, faça um resumo de uma frase do que vai usar nas aulas, diga que a primeira aula vai começar agora e marque "concluida": true.
+
+RESPONDA SOMENTE com JSON válido:
+{
+  "falas": [ { "idioma": "pt", "texto": "..." } ],
+  "concluida": true | false,
+  "interesses": {
+    "gostos": "o que ele gosta da cultura (vazio se ainda não sabe)",
+    "musica": "estilos musicais",
+    "artistas": "bandas/cantores que ele curte ou aceitou conhecer",
+    "objetivo": "pessoal, viagem, profissional... com detalhes",
+    "resumo": "até 300 caracteres resumindo o aluno para personalizar as aulas"
+  }
+}`;
+}
+
+function normalizeInterview(raw) {
+  let out;
+  try { out = JSON.parse(raw); } catch { const m = raw.match(/\{[\s\S]*\}/); out = m ? JSON.parse(m[0]) : null; }
+  if (!out || !Array.isArray(out.falas)) throw httpError(502, 'Resposta inválida da IA. Tente de novo.');
+  const i = out.interesses && typeof out.interesses === 'object' ? out.interesses : {};
+  return {
+    modo: 'entrevista',
+    falas: out.falas.filter((f) => f && typeof f.texto === 'string' && f.texto.trim()).slice(0, 4)
+      .map((f) => ({ idioma: 'pt', texto: f.texto.trim() })),
+    concluida: out.concluida === true,
+    interesses: { gostos: clip(i.gostos), musica: clip(i.musica), artistas: clip(i.artistas), objetivo: clip(i.objetivo), resumo: clip(i.resumo, 500) },
+  };
+}
+
 function sanitizeHistory(history) {
   if (!Array.isArray(history)) return [];
   return history
@@ -66,6 +124,9 @@ function sanitizeHistory(history) {
 function userTurn(message, p) {
   if (message === '__INICIAR__') {
     return `[SISTEMA] Comece a lição agora: cumprimente ${p.nome || 'o aluno'} pelo nome, apresente o tema da lição em português e já faça o primeiro exercício.`;
+  }
+  if (message === '__ENTREVISTA__') {
+    return `[SISTEMA] Comece a entrevista: cumprimente ${p.nome || 'o aluno'} pelo nome, apresente-se e faça a primeira pergunta.`;
   }
   if (message === '__RETOMAR__') {
     return `[SISTEMA] O aluno voltou para continuar de onde parou. Dê boas-vindas de volta, relembre rapidamente o que estavam vendo e siga com o próximo exercício.`;
@@ -132,17 +193,19 @@ export default async function handler(req, res) {
     p.humor = Number(p.humor) || 2;
     if (p.humor === 5 && !(Number(p.idade) >= 18)) p.humor = 4;
 
+    const entrevista = p.modo === 'entrevista';
     const messages = [
-      { role: 'system', content: systemPrompt(p) },
+      { role: 'system', content: entrevista ? interviewPrompt(p) : systemPrompt(p) },
       ...sanitizeHistory(p.history),
       { role: 'user', content: userTurn(p.message.trim(), p) },
     ];
+    const parse = (raw) => (entrevista ? normalizeInterview(raw) : normalize(raw, p));
     let result;
     try {
-      result = normalize(await callGroq(messages), p);
+      result = parse(await callGroq(messages));
     } catch (e) {
       if (e.status === 429) throw e;
-      result = normalize(await callGroq(messages), p); // uma nova tentativa
+      result = parse(await callGroq(messages)); // uma nova tentativa
     }
     res.status(200).json(result);
   } catch (err) {

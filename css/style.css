@@ -110,6 +110,14 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); bo
 @media (max-width: 560px) { .humor-pick { grid-template-columns: repeat(3, 1fr); } }
 .badge18 { display: inline-block; background: #b91c1c; color: #fff; border-radius: 6px; font-size: .7rem; padding: 1px 6px; margin-left: 4px; }
 
+/* Escolha de idiomas */
+.lang-pick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.lang-pick label.opt { margin: 0; cursor: pointer; border: 2px solid var(--card-border); border-radius: 14px; padding: 8px 4px; text-align: center; color: var(--text); font-size: .85rem; transition: border .2s, background .2s; }
+.lang-pick input { display: none; }
+.lang-pick .f { display: block; font-size: 1.6rem; }
+.lang-pick label.opt:has(input:checked) { border-color: var(--gold); background: rgba(255, 209, 102, .08); color: var(--gold); }
+@media (max-width: 560px) { .lang-pick { grid-template-columns: repeat(2, 1fr); } }
+
 /* ===================== MORCEGO ===================== */
 .bat { width: 100%; height: 100%; overflow: visible; }
 .bat .wing { transform-box: fill-box; animation: flap .45s ease-in-out infinite alternate; }

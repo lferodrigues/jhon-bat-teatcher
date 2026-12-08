@@ -1,5 +1,5 @@
 import {
-  auth, onAuthStateChanged, signOut, loadProfile, saveProfile, loadAllProgress, saveProgress, authErrorPt,
+  auth, onAuthStateChanged, signOut, loadProfile, saveProfile, loadAllProgress, saveProgress, saveInterests, authErrorPt,
 } from './firebase.js';
 import { LANGUAGES, LEVELS, HUMORES, levelIndex, idade } from './curriculum.js';
 import { createBat, followCursor, moodFromAnger, setStorm } from './bat.js';
@@ -18,6 +18,8 @@ const state = {
   muted: false,
   lastSegments: [],
   errosSeguidos: 0,
+  mode: 'aula', // 'entrevista' (conhecer o aluno) ou 'aula'
+  interviewHist: [],
 };
 let classBat = null;
 let dashBat = null;
@@ -66,31 +68,26 @@ function renderDashboard() {
   }
   const grid = $('#lang-grid');
   grid.innerHTML = '';
-  for (const [code, L] of Object.entries(LANGUAGES)) {
+  const chosen = Object.values(state.profile.idiomas || {}).filter((c) => LANGUAGES[c]);
+  if (!chosen.length) {
+    grid.innerHTML = `<div class="card"><h3>Escolha seus idiomas</h3><p class="muted">Você pode estudar até 2 dos 8 idiomas. Escolha no seu perfil para começar.</p><button class="btn small" id="pick-langs">Escolher idiomas</button></div>`;
+    $('#pick-langs').addEventListener('click', () => $('#btn-settings').click());
+  }
+  for (const code of chosen) {
+    const L = LANGUAGES[code];
     const p = prog(code);
-    const started = !!state.progress[code];
+    const started = !!state.progress[code]?.interesses;
     const lvl = LEVELS[levelIndex(p.nivel)];
     const card = document.createElement('div');
     card.className = 'card lang-card';
     card.innerHTML = `
       <div class="top"><span class="f">${L.bandeira}</span><div><h3 style="margin:0">${L.nome}</h3><div class="muted" style="font-size:.85rem">${L.nativo}</div></div></div>
       <div class="progress"><div style="width:${percent(p)}%"></div></div>
-      <div class="muted" style="font-size:.85rem">${started ? `${lvl.id} · ${lvl.nome} · lição ${p.licao + 1}/${lvl.licoes.length}` : 'Ainda não começou'}</div>
+      <div class="muted" style="font-size:.85rem">${started ? `${lvl.id} · ${lvl.nome} · lição ${p.licao + 1}/${lvl.licoes.length}` : 'Primeiro o professor quer te conhecer 🦇'}</div>
       <div class="actions">
         <button class="btn small go">${started ? 'Continuar ▶' : 'Começar ▶'}</button>
-        <select aria-label="Mudar nível" title="Mudar de nível">
-          ${LEVELS.map((l) => `<option value="${l.id}" ${l.id === p.nivel ? 'selected' : ''}>${l.id} · ${l.nome}</option>`).join('')}
-        </select>
       </div>`;
     card.querySelector('.go').addEventListener('click', () => openClass(code));
-    card.querySelector('select').addEventListener('change', async (e) => {
-      const novo = e.target.value;
-      const np = { ...p, nivel: novo, licao: 0, recentes: [], raiva: 0 };
-      state.progress[code] = np;
-      await saveProgress(state.user.uid, code, np);
-      toast(`${L.nome}: nível alterado para ${novo}.`);
-      renderDashboard();
-    });
     grid.appendChild(card);
   }
   show('dashboard');
@@ -126,6 +123,12 @@ function teacherName() { return state.profile.persona === 'mary' ? 'Mary Bat' : 
 function updateHeader() {
   const p = prog(state.lang);
   const L = LANGUAGES[state.lang];
+  if (state.mode === 'entrevista') {
+    $('#lesson-title').textContent = `${L.bandeira} ${L.nome} · Conhecendo você`;
+    $('#lesson-sub').textContent = 'Responda por texto ou voz. Com isso o professor monta aulas do seu jeito.';
+    $('#lesson-progress').style.width = '0%';
+    return;
+  }
   const lvl = LEVELS[levelIndex(p.nivel)];
   $('#lesson-title').textContent = `${L.bandeira} ${L.nome} · ${lvl.id} ${lvl.nome}`;
   $('#lesson-sub').textContent = `Lição ${p.licao + 1}/${lvl.licoes.length}: ${lvl.licoes[p.licao]}`;
@@ -190,10 +193,19 @@ function openClass(lang) {
   $('#teacher-humor').textContent = `${h.emoji} ${h.nome}`;
   $('#log').innerHTML = '';
   $('#btn-next').classList.add('hidden');
-  updateHeader();
   applyMood(p.raiva);
   show('classroom');
 
+  if (!p.interesses) {
+    // Primeira vez neste idioma: entrevista antes das aulas
+    state.mode = 'entrevista';
+    state.interviewHist = [];
+    updateHeader();
+    send('__ENTREVISTA__');
+    return;
+  }
+  state.mode = 'aula';
+  updateHeader();
   for (const m of p.recentes) {
     if (m.role === 'user') addBubble('me', esc(m.content));
     else { try { renderBot(JSON.parse(m.content)); } catch { /* ignora */ } }
@@ -209,6 +221,8 @@ async function send(message) {
   if (!isSystem) addBubble('me', esc(message));
   const typing = addBubble('typing', `${teacherName()} está pensando... 🦇`);
   const p = prog(state.lang);
+  const entrevista = state.mode === 'entrevista';
+  let nextMessage = null;
   try {
     const token = await state.user.getIdToken();
     const r = await fetch('/api/chat', {
@@ -225,7 +239,9 @@ async function send(message) {
         raiva: p.raiva,
         errosSeguidos: state.errosSeguidos,
         notas: p.notas,
-        history: p.recentes,
+        history: entrevista ? state.interviewHist : p.recentes,
+        modo: state.mode,
+        interesses: p.interesses || null,
         message,
       }),
     });
@@ -233,6 +249,24 @@ async function send(message) {
     if (!r.ok) throw new Error(data.error || 'Falha ao falar com o professor.');
     typing.remove();
     renderBot(data);
+
+    if (entrevista) {
+      if (!isSystem) state.interviewHist.push({ role: 'user', content: message });
+      state.interviewHist.push({ role: 'assistant', content: JSON.stringify({ falas: data.falas }) });
+      state.interviewHist = state.interviewHist.slice(-16);
+      applyMood(0, 'feliz');
+      if (data.concluida) {
+        p.interesses = data.interesses;
+        state.progress[state.lang] = p;
+        await saveProgress(state.user.uid, state.lang, p);
+        await saveInterests(state.user.uid, state.lang, data.interesses);
+        addBubble('system', '📝 Perfil de interesses salvo! Agora começa a aula, do zero até a fluência.');
+        state.mode = 'aula';
+        nextMessage = '__INICIAR__';
+      }
+      await speak(data.falas);
+      return;
+    }
 
     // Atualiza o estado do aluno
     if (data.resultado === 'acerto') { p.acertos++; state.errosSeguidos = 0; }
@@ -256,6 +290,11 @@ async function send(message) {
   } finally {
     state.busy = false;
     setComposer(true);
+    if (nextMessage) {
+      $('#log').innerHTML = '';
+      updateHeader();
+      send(nextMessage);
+    }
   }
 }
 
@@ -362,6 +401,12 @@ onAuthStateChanged(auth, async (user) => {
     state.profile = profile;
     state.progress = await loadAllProgress(user.uid);
     renderDashboard();
+    // Logo após o cadastro, o professor já puxa a entrevista do primeiro idioma escolhido.
+    if (new URLSearchParams(location.search).has('boasvindas')) {
+      history.replaceState(null, '', '/app');
+      const first = Object.values(profile.idiomas || {}).find((c) => !state.progress[c]?.interesses);
+      if (first) openClass(first);
+    }
   } catch (err) {
     $('#loading').textContent = '⚠️ ' + authErrorPt(err);
   }

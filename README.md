@@ -8,8 +8,9 @@ Plataforma de estudo de idiomas com inteligência artificial em que um morcego p
 
 - **Landing page** (`index.html`) explicando o projeto, com crédito ao idealizador.
 - **Login** com e-mail e senha, **recuperação de senha** e **login com o Google** (Firebase Authentication).
-- **Cadastro** que salva no Firebase Realtime Database: nome, sobrenome, data de nascimento, e-mail, professor (John Bat masculino ou Mary Bat feminina) e humor da IA.
-- **8 idiomas:** Inglês, Espanhol, Italiano, Coreano, Mandarim, Alemão, Latim e Russo.
+- **Cadastro** que salva no Firebase Realtime Database: nome, sobrenome, data de nascimento, e-mail, idiomas escolhidos, professor (John Bat masculino ou Mary Bat feminina) e humor da IA.
+- **8 idiomas:** Inglês, Espanhol, Italiano, Coreano, Mandarim, Alemão, Latim e Russo. No cadastro o aluno escolhe **no máximo 2** para estudar (dá para trocar depois no perfil).
+- **Entrevista inicial:** logo depois do cadastro, antes da primeira aula de cada idioma, o professor conversa (por texto ou voz) para conhecer o aluno: o que ele gosta daquele país (culinária, música, filmes...), estilos de música e bandas/cantores favoritos (e sugere alguns se ele não conhecer), e o objetivo (uso pessoal, viagem, profissional). As respostas ficam salvas e **as aulas usam esses gostos** nos exemplos, diálogos e vocabulário. Depois disso as aulas começam do zero (A1) até a fluência (C2).
 - **6 níveis** (A1 Básico 1 → C2 Fluência), cada um com lições de conversação. A proporção de português cai a cada nível (80% no A1, 0% no C2).
 - **Progresso salvo** por idioma: nível, lição, acertos, erros, raiva do professor, anotações da IA sobre seus pontos fracos e as últimas mensagens. Na próxima aula o professor continua de onde parou.
 - **Aula por voz:** você clica no 🎤, fala, e a fala é transcrita pelo Whisper da Groq. O professor responde com voz (português com voz brasileira e o idioma-alvo com voz nativa). Também dá para digitar.
@@ -92,9 +93,9 @@ Crie uma chave em [console.groq.com/keys](https://console.groq.com/keys).
 ## Modelo de dados (Realtime Database)
 
 ```
-users/{uid}/profile   { nome, sobrenome, nascimento, persona: "john"|"mary", humor: 1..5, email, criadoEm, atualizadoEm }
+users/{uid}/profile   { nome, sobrenome, nascimento, persona: "john"|"mary", humor: 1..5, idiomas: [até 2 códigos], email, criadoEm, atualizadoEm }
 users/{uid}/progress/{en|es|it|ko|zh|de|la|ru}
-                      { nivel: "A1".."C2", licao, acertos, erros, raiva, notas, recentes: [...], licoesConcluidas, atualizadoEm }
+                      { interesses: { gostos, musica, artistas, objetivo, resumo }, nivel: "A1".."C2", licao, acertos, erros, raiva, notas, recentes: [...], licoesConcluidas, atualizadoEm }
 ```
 
 ## Créditos

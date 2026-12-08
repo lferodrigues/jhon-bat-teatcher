@@ -46,6 +46,7 @@ export async function saveProfile(uid, data) {
     nascimento: data.nascimento,
     persona: data.persona,
     humor: Number(data.humor),
+    idiomas: (data.idiomas || []).slice(0, 2),
     email: data.email,
     criadoEm: existing?.criadoEm || now,
     atualizadoEm: now,
@@ -55,6 +56,10 @@ export async function saveProfile(uid, data) {
 export async function loadAllProgress(uid) {
   const snap = await get(ref(db, `users/${uid}/progress`));
   return snap.exists() ? snap.val() : {};
+}
+
+export async function saveInterests(uid, lang, interesses) {
+  await set(ref(db, `users/${uid}/progress/${lang}/interesses`), { ...interesses, atualizadoEm: Date.now() });
 }
 
 export async function saveProgress(uid, lang, data) {

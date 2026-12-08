@@ -1,6 +1,6 @@
 // Campos de perfil reutilizados no cadastro e nas configurações.
 import { createBat } from './bat.js';
-import { HUMORES, idade } from './curriculum.js';
+import { HUMORES, LANGUAGES, idade } from './curriculum.js';
 
 export function mountProfileFields(container, initial = {}) {
   container.innerHTML = `
@@ -10,6 +10,11 @@ export function mountProfileFields(container, initial = {}) {
     </div>
     <label for="pf-nasc">Data de nascimento</label>
     <input id="pf-nasc" type="date" required max="${new Date().toISOString().slice(0, 10)}" />
+    <label>Quais idiomas você quer aprender? <small>(escolha 1 ou 2)</small></label>
+    <div class="lang-pick">
+      ${Object.entries(LANGUAGES).map(([c, l]) => `
+        <label class="opt"><input type="checkbox" name="pf-lang" value="${c}" /><span class="opt-body"><span class="f">${l.bandeira}</span>${l.nome}</span></label>`).join('')}
+    </div>
     <label>Quem vai ser o seu professor?</label>
     <div class="persona-pick">
       <label class="opt"><input type="radio" name="pf-persona" value="john" /><span class="opt-body"><div class="mini-bat" data-p="john"></div><strong>John Bat</strong><br><small class="muted">versão masculina</small></span></label>
@@ -32,6 +37,10 @@ export function mountProfileFields(container, initial = {}) {
   $('#pf-nome').value = initial.nome || '';
   $('#pf-sobrenome').value = initial.sobrenome || '';
   $('#pf-nasc').value = initial.nascimento || '';
+  (initial.idiomas ? Object.values(initial.idiomas) : []).forEach((c) => {
+    const box = container.querySelector(`input[name=pf-lang][value=${c}]`);
+    if (box) box.checked = true;
+  });
   const persona = initial.persona || 'john';
   container.querySelector(`input[name=pf-persona][value=${persona}]`).checked = true;
   container.querySelector(`input[name=pf-humor][value="${initial.humor || 2}"]`).checked = true;
@@ -43,7 +52,15 @@ export function mountProfileFields(container, initial = {}) {
     4: 'Impaciente e sarcástico, dá bronca quando você erra.',
     5: 'Modo adulto: xinga em português quando você erra demais, e o tempo fecha com raios e trovões. Só para maiores de 18 anos.',
   };
+  function syncLangs() {
+    const checked = container.querySelectorAll('input[name=pf-lang]:checked').length;
+    container.querySelectorAll('input[name=pf-lang]').forEach((b) => {
+      b.disabled = !b.checked && checked >= 2;
+      b.closest('label').style.opacity = b.disabled ? .4 : 1;
+    });
+  }
   function sync() {
+    syncLangs();
     const h = container.querySelector('input[name=pf-humor]:checked')?.value;
     $('#pf-humor-hint').textContent = hints[h] || '';
     const adult = idade($('#pf-nasc').value) >= 18;
@@ -66,6 +83,7 @@ export function mountProfileFields(container, initial = {}) {
         nascimento: $('#pf-nasc').value,
         persona: container.querySelector('input[name=pf-persona]:checked').value,
         humor: Number(container.querySelector('input[name=pf-humor]:checked').value),
+        idiomas: [...container.querySelectorAll('input[name=pf-lang]:checked')].map((b) => b.value).slice(0, 2),
       };
     },
     validate() {
@@ -74,6 +92,8 @@ export function mountProfileFields(container, initial = {}) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(v.nascimento)) return 'Informe sua data de nascimento.';
       const a = idade(v.nascimento);
       if (a < 5 || a > 120) return 'Data de nascimento inválida.';
+      if (v.idiomas.length < 1) return 'Escolha pelo menos 1 idioma para aprender.';
+      if (v.idiomas.length > 2) return 'Escolha no máximo 2 idiomas.';
       if (v.humor === 5 && a < 18) return 'O modo pistola é só para maiores de 18 anos.';
       return null;
     },
