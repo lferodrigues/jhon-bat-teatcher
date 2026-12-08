@@ -128,7 +128,10 @@ function speakBrowser(text, lang, persona, rate) {
     u.lang = v?.lang || lang;
     u.rate = rate;
     u.pitch = persona === 'mary' ? 1.05 : 0.95;
-    u.onend = u.onerror = () => resolve();
+    // Alguns navegadores nunca disparam onend: limite de segurança pelo tamanho do texto.
+    const guard = setTimeout(resolve, 4000 + text.length * 110 / rate);
+    u.onend = u.onerror = () => { clearTimeout(guard); resolve(); };
+    if (speechSynthesis.paused) speechSynthesis.resume();
     speechSynthesis.speak(u);
   });
 }

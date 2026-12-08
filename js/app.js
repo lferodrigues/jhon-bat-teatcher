@@ -159,11 +159,23 @@ function addBubble(kind, html) {
 }
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+// O professor fala, não escreve: o texto fica escondido (legenda opcional).
+state.showText = localStorage.getItem('jb-legenda') === '1';
+
 function renderBot(data) {
   const html = data.falas.map((f) => (f.idioma === 'alvo' ? `<span class="alvo">${esc(f.texto)}</span>` : esc(f.texto))).join('\n');
   const fix = data.correcao ? `<span class="fix">✔ Forma correta: ${esc(data.correcao)}</span>` : '';
-  const b = addBubble('bot', `${html}${fix}<button class="replay" title="Ouvir de novo">🔊</button>`);
+  const b = addBubble('bot voice', `
+    <div class="voice-row"><button class="replay big" title="Ouvir de novo">🔊</button>
+      <span class="voice-label">${esc(teacherName())} falou</span><span class="wave"><i></i><i></i><i></i><i></i><i></i></span>
+      <button class="show-text" title="Mostrar o texto desta fala">📝</button></div>
+    <div class="voice-text ${state.showText ? '' : 'hidden'}">${html}${fix}</div>`);
   b.querySelector('.replay').addEventListener('click', () => speak(data.falas));
+  b.querySelector('.show-text').addEventListener('click', () => b.querySelector('.voice-text').classList.toggle('hidden'));
+}
+
+function applyLegendaButton() {
+  $('#btn-legenda').textContent = state.showText ? '📝 Legenda: ligada' : '📝 Legenda: desligada';
 }
 
 async function speak(falas, slow = false) {
@@ -176,7 +188,7 @@ async function speak(falas, slow = false) {
     persona: state.profile.persona,
     slow,
     getToken: () => state.user.getIdToken(),
-    onTalk: (on) => classBat?.talk(on),
+    onTalk: (on) => { classBat?.talk(on); document.body.classList.toggle('speaking', on); },
   });
 }
 
@@ -268,7 +280,8 @@ async function send(message) {
         state.mode = 'aula';
         nextMessage = '__INICIAR__';
       }
-      await speak(data.falas);
+      if (nextMessage) await speak(data.falas); // termina de falar antes de começar a aula
+      else speak(data.falas).catch(() => {});
       return;
     }
 
@@ -287,7 +300,7 @@ async function send(message) {
     state.progress[state.lang] = p;
     updateHeader();
     saveProgress(state.user.uid, state.lang, p).catch((e) => toast('Não consegui salvar o progresso: ' + authErrorPt(e)));
-    await speak(data.falas);
+    speak(data.falas).catch(() => {}); // fala sem travar o aluno: ele pode responder a qualquer momento
   } catch (err) {
     typing.remove();
     addBubble('system', '⚠️ ' + esc(err.message || 'Erro inesperado.'));
@@ -380,6 +393,13 @@ $('#mic').addEventListener('click', async () => {
   }
 });
 
+$('#btn-legenda').addEventListener('click', () => {
+  state.showText = !state.showText;
+  localStorage.setItem('jb-legenda', state.showText ? '1' : '0');
+  document.querySelectorAll('.bubble.voice .voice-text').forEach((t) => t.classList.toggle('hidden', !state.showText));
+  applyLegendaButton();
+});
+applyLegendaButton();
 $('#btn-repeat').addEventListener('click', () => state.lastSegments.length && speak(state.lastSegments));
 $('#btn-slow').addEventListener('click', () => state.lastSegments.length && speak(state.lastSegments, true));
 $('#btn-mute').addEventListener('click', () => {
@@ -396,7 +416,7 @@ $('#btn-next').addEventListener('click', () => {
 });
 
 window.addEventListener('jb-autoplay-blocked', () => {
-  const b = addBubble('system', '🔇 O navegador bloqueou o som. <button class="btn small" type="button">🔊 Ouvir o professor</button>');
+  const b = addBubble('system', '🔇 O navegador bloqueou o som. Toque aqui: <button class="btn small" type="button">🔊 Ouvir o professor</button>');
   b.querySelector('button').addEventListener('click', () => { b.remove(); speak(state.lastSegments); });
 });
 

@@ -35,7 +35,9 @@ function lib() {
 }
 
 const sessions = new Map(); // voiceId -> Promise<TtsSession>
+const ready = new Map(); // voiceId -> TtsSession já carregada
 const broken = new Set();
+const SYNTH_TIMEOUT = 15000;
 
 function emitProgress(voiceId, p) {
   if (!p || !p.total || !String(p.url).endsWith('.onnx')) return;
@@ -55,6 +57,8 @@ function session(voiceId) {
     const p = lib().then(async (m) => {
       const s = new m.TtsSession({ voiceId, progress: (pr) => emitProgress(voiceId, pr) });
       await s.waitReady;
+      ready.set(voiceId, s);
+      console.info('Piper: voz pronta', voiceId);
       window.dispatchEvent(new CustomEvent('jb-voice-progress', { detail: { voiceId, pct: 100, ready: true } }));
       return s;
     });
@@ -82,16 +86,28 @@ export function supported() {
   return typeof WebAssembly !== 'undefined' && !!navigator.storage?.getDirectory;
 }
 
-/** Gera o áudio (Blob WAV) de um trecho, ou null se não houver voz Piper adequada. */
+/**
+ * Gera o áudio (Blob WAV) de um trecho, ou null se a voz Piper ainda não estiver pronta.
+ * Nunca espera o download: enquanto a voz baixa, o app fala com a voz do navegador.
+ */
 export async function synth(text, lang, persona) {
   if (!supported()) return null;
   const id = voiceFor(lang, persona);
   if (!id) return null;
+  const s = ready.get(id);
+  if (!s) { session(id).catch(() => {}); return null; }
+  let timer;
   try {
-    const s = await session(id);
-    return await s.predict(text);
+    return await Promise.race([
+      s.predict(text),
+      new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('tempo esgotado')), SYNTH_TIMEOUT); }),
+    ]);
   } catch (e) {
-    console.warn('Piper falhou', id, e);
+    console.warn('Piper falhou, usando voz do navegador', id, e);
+    broken.add(id);
+    ready.delete(id);
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
