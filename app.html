@@ -51,43 +51,66 @@
 
     <!-- SALA DE AULA -->
     <section id="classroom" class="classroom hidden">
-      <div class="card stage">
-        <div class="bat-box" id="class-bat"></div>
-        <div class="info">
-          <h3 id="teacher-name" style="margin:0">John Bat</h3>
-          <div class="muted" id="teacher-humor"></div>
-          <div class="muted hidden" id="voice-status" style="font-size:.8rem;margin-top:4px"></div>
-        </div>
-        <div class="anger-meter" title="Nível de paciência do professor">
-          <div class="muted" style="font-size:.8rem;margin-bottom:4px;display:flex;justify-content:space-between"><span>😌 paciência</span><span>🤬 raiva</span></div>
-          <div class="bar"><div id="anger-bar"></div></div>
-        </div>
-        <div class="stage-tools" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:18px">
-          <button class="btn ghost small" id="btn-repeat">🔁 Repetir</button>
-          <button class="btn ghost small" id="btn-slow">🐢 Devagar</button>
-          <button class="btn ghost small" id="btn-mute">🔊 Som</button>
-          <button class="btn ghost small" id="btn-legenda">📝 Legenda</button>
-        </div>
-        <p class="muted stage-stats" style="font-size:.8rem;text-align:center;margin-top:16px">Acertos: <strong id="stat-ok">0</strong> · Erros: <strong id="stat-bad">0</strong></p>
-        <button class="btn ghost small" id="btn-leave" style="margin-top:auto">⬅ Voltar ao painel</button>
-      </div>
-      <div class="card chat">
-        <div class="toolbar">
-          <div>
-            <div class="lesson-title" id="lesson-title"></div>
-            <div class="muted" style="font-size:.85rem" id="lesson-sub"></div>
+      <div class="call">
+        <header class="call-top">
+          <button class="round sm" id="btn-leave" type="button" title="Voltar ao painel" aria-label="Voltar ao painel">⌄</button>
+          <div class="call-pill" title="Tempo de aula e paciência do professor">
+            <span>⏱ <strong id="call-timer">0:00</strong></span>
+            <span class="anger-mini" title="Raiva do professor"><i id="anger-bar"></i></span>
           </div>
-          <button class="btn small hidden" id="btn-next">Próxima lição ▶</button>
+          <button class="round sm" id="btn-mute" type="button" title="Som ligado" aria-label="Som">🔊</button>
+        </header>
+        <div class="call-sub">
+          <label class="humor-pill" title="Humor do professor">
+            <span id="humor-emoji">😌</span>
+            <select id="call-humor" aria-label="Humor do professor"></select>
+          </label>
+          <span class="score" title="Acertos e erros">✅ <strong id="stat-ok">0</strong> · ❌ <strong id="stat-bad">0</strong></span>
         </div>
-        <div class="progress" style="margin-top:0"><div id="lesson-progress"></div></div>
+        <div class="call-lesson">
+          <div class="lesson-title" id="lesson-title"></div>
+          <div class="muted" id="lesson-sub"></div>
+          <div class="progress"><div id="lesson-progress"></div></div>
+        </div>
+
+        <div class="call-center">
+          <div class="bat-halo" id="bat-halo"><div class="bat-box" id="class-bat"></div></div>
+          <div class="call-name"><strong id="teacher-name">John Bat</strong> <span class="muted" id="teacher-humor"></span></div>
+          <div class="call-status" id="call-status">Conectando...</div>
+          <div class="muted hidden" id="voice-status"></div>
+        </div>
+
+        <div class="phrase-card hidden" id="phrase-card">
+          <span class="flag-tag" id="pc-flag">🇬🇧 EN</span>
+          <div class="pc-pt" id="pc-pt"></div>
+          <div class="pc-alvo" id="pc-alvo"></div>
+          <div class="pc-pron" id="pc-pron"></div>
+          <div class="pc-actions">
+            <button class="chip" id="btn-repeat" type="button">🔁 Repetir</button>
+            <button class="chip" id="btn-slow" type="button">🐢 Devagar</button>
+          </div>
+        </div>
+
+        <div class="caption hidden" id="caption"></div>
+        <button class="btn small hidden" id="btn-next" type="button">Próxima lição ▶</button>
+
+        <div class="mic-state" id="mic-state"><i></i><span>Microfone fechado</span></div>
+        <div class="call-controls">
+          <button class="round" id="btn-chat" type="button" title="Escrever e ver a conversa" aria-label="Escrever e ver a conversa">💬</button>
+          <button class="round mic" id="mic" type="button" title="Falar" aria-label="Falar">🎤</button>
+          <button class="round hang" id="btn-hang" type="button" title="Encerrar a aula" aria-label="Encerrar a aula">✕</button>
+          <button class="round" id="btn-legenda" type="button" title="Legenda" aria-label="Legenda">文A</button>
+        </div>
+      </div>
+
+      <aside class="transcript" id="transcript">
+        <div class="transcript-head"><strong>Conversa</strong><button class="round sm" id="btn-chat-close" type="button" aria-label="Fechar">✕</button></div>
         <div class="log" id="log" aria-live="polite"></div>
         <form class="composer" id="composer">
-          <button class="mic" type="button" id="mic" title="Clique para falar e clique de novo para enviar">🎤</button>
-          <input id="text" placeholder="Fale no microfone ou digite aqui..." autocomplete="off" maxlength="500" />
-          <button class="btn" type="submit" aria-label="Enviar"><span class="send-label">Enviar</span><span class="send-icon">➤</span></button>
+          <input id="text" placeholder="Digite aqui se preferir..." autocomplete="off" maxlength="500" />
+          <button class="btn" type="submit" aria-label="Enviar">➤</button>
         </form>
-        <p class="muted composer-hint" style="font-size:.78rem;margin:8px 0 0">Dica: clique no 🎤, fale e clique de novo para enviar. Você pode perguntar em português a qualquer momento.</p>
-      </div>
+      </aside>
     </section>
   </main>
   <footer class="container app-footer">

@@ -26,10 +26,20 @@ let classBat = null;
 let dashBat = null;
 const recorder = new Recorder();
 
+// Frase que o professor pediu para o aluno falar no último turno.
+function ultimaFraseAlvo(recentes = []) {
+  for (let i = recentes.length - 1; i >= 0; i--) {
+    if (recentes[i].role !== 'assistant') continue;
+    try { return JSON.parse(recentes[i].content).frase_alvo || ''; } catch { return ''; }
+  }
+  return '';
+}
+
 // ---------- Navegação ----------
 function show(id) {
   ['dashboard', 'settings', 'classroom', 'loading'].forEach((s) => $('#' + s).classList.toggle('hidden', s !== id));
-  if (id !== 'classroom') { stopSpeaking(); setStorm(false); }
+  document.body.classList.toggle('in-call', id === 'classroom');
+  if (id !== 'classroom') { stopSpeaking(); setStorm(false); endCall(); }
 }
 
 function toast(text) {
@@ -171,16 +181,136 @@ function renderBot(data) {
       <button class="show-text" title="Mostrar o texto desta fala">📝</button></div>
     <div class="voice-text ${state.showText ? '' : 'hidden'}">${html}${fix}</div>`);
   b.querySelector('.replay').addEventListener('click', () => speak(data.falas));
+  updatePhraseCard(data);
+  $('#caption').innerHTML = html + fix;
   b.querySelector('.show-text').addEventListener('click', () => b.querySelector('.voice-text').classList.toggle('hidden'));
 }
 
 function applyLegendaButton() {
-  $('#btn-legenda').textContent = state.showText ? '📝 Legenda: ligada' : '📝 Legenda: desligada';
+  $('#btn-legenda').classList.toggle('on', state.showText);
+  $('#btn-legenda').title = state.showText ? 'Legenda ligada' : 'Legenda desligada';
+  $('#caption').classList.toggle('hidden', !state.showText || !$('#caption').innerHTML);
+}
+
+// Cartão da frase: tradução, frase no idioma e pronúncia aproximada.
+function updatePhraseCard(data) {
+  const frase = data.frase_alvo || (data.falas || []).filter((f) => f.idioma === 'alvo').map((f) => f.texto).pop() || '';
+  if (!frase) return;
+  const L = LANGUAGES[state.lang];
+  $('#pc-flag').textContent = `${L.bandeira} ${state.lang.toUpperCase()}`;
+  $('#pc-pt').textContent = data.traducao || '';
+  $('#pc-pt').classList.toggle('hidden', !data.traducao);
+  $('#pc-alvo').textContent = frase;
+  $('#pc-pron').textContent = data.pronuncia || '';
+  $('#pc-pron').classList.toggle('hidden', !data.pronuncia);
+  $('#phrase-card').classList.remove('hidden');
+  state.lastPhrase = frase;
+}
+
+// ---------- Chamada de voz ----------
+const call = { timer: null, start: 0, listening: false, auto: true, speechId: 0 };
+
+function setStatus(text) { $('#call-status').textContent = text; }
+function ouvidos() { return state.profile.persona === 'mary' ? 'Sou toda ouvidos' : 'Sou todo ouvidos'; }
+function setMicState(kind) {
+  const el = $('#mic-state');
+  el.dataset.state = kind;
+  el.querySelector('span').textContent = { open: 'Microfone aberto', closed: 'Microfone fechado', wait: 'Aguarde...' }[kind];
+  $('#mic').classList.toggle('rec', kind === 'open');
+  $('#bat-halo').classList.toggle('listening', kind === 'open');
+}
+
+function startCall() {
+  endCall();
+  call.start = Date.now();
+  const tick = () => {
+    const s = Math.floor((Date.now() - call.start) / 1000);
+    $('#call-timer').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  };
+  tick();
+  call.timer = setInterval(tick, 1000);
+  $('#phrase-card').classList.add('hidden');
+  $('#caption').innerHTML = '';
+  applyLegendaButton();
+  fillHumorSelect();
+  setMicState('closed');
+  setStatus('Conectando...');
+}
+
+function endCall() {
+  clearInterval(call.timer);
+  call.timer = null;
+  call.speechId++;
+  if (recorder.recording) recorder.stop();
+  call.listening = false;
+  document.querySelector('#classroom')?.classList.remove('show-transcript');
+}
+
+function fillHumorSelect() {
+  const sel = $('#call-humor');
+  const adulto = idade(state.profile.nascimento) >= 18;
+  sel.innerHTML = Object.entries(HUMORES)
+    .map(([k, h]) => `<option value="${k}" ${Number(k) === 5 && !adulto ? 'disabled' : ''}>${h.nome}</option>`).join('');
+  sel.value = String(state.profile.humor || 2);
+  $('#humor-emoji').textContent = (HUMORES[state.profile.humor] || HUMORES[2]).emoji;
+}
+
+$('#call-humor').addEventListener('change', async (e) => {
+  const humor = Number(e.target.value);
+  state.profile.humor = humor;
+  $('#humor-emoji').textContent = HUMORES[humor].emoji;
+  const p = prog(state.lang);
+  p.raiva = Math.min(p.raiva || 0, HUMORES[humor].raivaMax);
+  applyMood(p.raiva);
+  toast(`Humor do professor: ${HUMORES[humor].emoji} ${HUMORES[humor].nome}`);
+  try {
+    await saveProfile(state.user.uid, { ...state.profile, idiomas: Object.values(state.profile.idiomas || {}) });
+  } catch (err) { toast('Não consegui salvar o humor: ' + authErrorPt(err)); }
+});
+
+// Depois que o professor fala, o microfone abre sozinho (como numa chamada).
+function afterSpeech(id) {
+  if (id !== call.speechId || !call.timer || state.busy) return;
+  if (call.auto && !state.muted && Recorder.supported()) startListening(true);
+  else { setStatus(ouvidos()); setMicState('closed'); }
+}
+
+async function startListening(auto = false) {
+  if (recorder.recording || state.busy) return;
+  call.speechId++;
+  stopSpeaking();
+  try {
+    await recorder.start({
+      maxWait: 15000,
+      onEnd: () => finishListening(),
+      onTimeout: () => { recorder.stop(); call.listening = false; setMicState('closed'); setStatus('Toque no 🎤 quando quiser falar'); },
+      onLevel: (v) => $('#bat-halo').style.setProperty('--lvl', v.toFixed(2)),
+    });
+    call.listening = true;
+    setMicState('open');
+    setStatus(ouvidos());
+  } catch {
+    setMicState('closed');
+    if (!auto) toast('Não consegui acessar o microfone. Verifique a permissão do navegador.');
+    setStatus('Toque no 🎤 para falar ou use o 💬');
+  }
 }
 
 async function speak(falas, slow = false) {
   state.lastSegments = falas;
-  if (state.muted) return;
+  const id = ++call.speechId;
+  if (state.muted) { setTimeout(() => afterSpeech(id), 0); return; }
+  if (recorder.recording) { await recorder.stop(); call.listening = false; }
+  setMicState('wait');
+  setStatus(`${teacherName()} está falando...`);
+  try {
+    await speakAll(falas, slow);
+  } finally {
+    afterSpeech(id);
+  }
+}
+
+async function speakAll(falas, slow) {
   await speakSegments(falas, {
     targetLang: LANGUAGES[state.lang].voz,
     langCode: state.lang,
@@ -206,7 +336,8 @@ function openClass(lang) {
   followCursor(classBat);
   $('#teacher-name').textContent = teacherName();
   const h = HUMORES[state.profile.humor] || HUMORES[2];
-  $('#teacher-humor').textContent = `${h.emoji} ${h.nome}`;
+  $('#teacher-humor').textContent = '';
+  startCall();
   $('#log').innerHTML = '';
   $('#btn-next').classList.add('hidden');
   applyMood(p.raiva);
@@ -236,6 +367,8 @@ async function send(message) {
   const isSystem = message.startsWith('__');
   if (!isSystem) addBubble('me', esc(message));
   const typing = addBubble('typing', `${teacherName()} está pensando... 🦇`);
+  setStatus('Pensando... 🦇');
+  setMicState('wait');
   const p = prog(state.lang);
   const entrevista = state.mode === 'entrevista';
   let nextMessage = null;
@@ -258,6 +391,7 @@ async function send(message) {
         history: entrevista ? state.interviewHist : p.recentes,
         modo: state.mode,
         interesses: p.interesses || null,
+        fraseAlvo: entrevista || isSystem ? '' : ultimaFraseAlvo(p.recentes),
         message,
       }),
     });
@@ -292,7 +426,7 @@ async function send(message) {
     p.raiva = data.raiva;
     if (data.notas) p.notas = data.notas;
     if (!isSystem) p.recentes.push({ role: 'user', content: message });
-    p.recentes.push({ role: 'assistant', content: JSON.stringify({ falas: data.falas, resultado: data.resultado }) });
+    p.recentes.push({ role: 'assistant', content: JSON.stringify({ falas: data.falas, resultado: data.resultado, frase_alvo: data.frase_alvo || '' }) });
     p.recentes = p.recentes.slice(-16);
     applyMood(p.raiva, data.expressao, data.resultado);
 
@@ -304,6 +438,8 @@ async function send(message) {
   } catch (err) {
     typing.remove();
     addBubble('system', '⚠️ ' + esc(err.message || 'Erro inesperado.'));
+    setStatus('⚠️ ' + (err.message || 'Erro inesperado.'));
+    setMicState('closed');
   } finally {
     state.busy = false;
     setComposer(true);
@@ -351,25 +487,21 @@ $('#composer').addEventListener('submit', (e) => {
 });
 
 if (!Recorder.supported()) $('#mic').classList.add('hidden');
-$('#mic').addEventListener('click', async () => {
-  const mic = $('#mic');
-  if (!recorder.recording) {
-    if (state.busy) return;
-    stopSpeaking();
-    try {
-      await recorder.start();
-      mic.classList.add('rec'); mic.textContent = '⏹';
-      classBat.setMood('surpreso');
-    } catch {
-      toast('Não consegui acessar o microfone. Verifique a permissão do navegador.');
-    }
-    return;
-  }
-  mic.classList.remove('rec'); mic.textContent = '🎤';
+$('#mic').addEventListener('click', () => {
+  if (recorder.recording) return finishListening();
+  if (state.busy) return;
+  startListening(false);
+});
+
+async function finishListening() {
+  if (!recorder.recording) return;
+  call.listening = false;
   const blob = await recorder.stop();
+  setMicState('wait');
   applyMood(prog(state.lang).raiva);
-  if (!blob) return toast('Gravação muito curta. Segure um pouco mais.');
+  if (!blob) { setMicState('closed'); setStatus('Não deu pra ouvir. Toque no 🎤 e fale de novo.'); return; }
   state.busy = true; setComposer(false);
+  setStatus('Entendendo o que você falou... 👂');
   const hint = addBubble('typing', 'Ouvindo sua resposta... 👂');
   try {
     const token = await state.user.getIdToken();
@@ -382,16 +514,18 @@ $('#mic').addEventListener('click', async () => {
     hint.remove();
     if (!r.ok) throw new Error(data.error || 'Falha na transcrição.');
     state.busy = false;
-    if (!data.text) return toast('Não ouvi nada. Tente falar mais perto do microfone.');
+    if (!data.text) { setMicState('closed'); setStatus('Não ouvi nada. Toque no 🎤 e fale mais perto.'); return; }
     send(data.text);
   } catch (err) {
     hint.remove();
     state.busy = false;
     addBubble('system', '⚠️ ' + esc(err.message));
+    setMicState('closed');
+    setStatus('⚠️ ' + err.message);
   } finally {
     if (!state.busy) setComposer(true);
   }
-});
+}
 
 $('#btn-legenda').addEventListener('click', () => {
   state.showText = !state.showText;
@@ -400,14 +534,23 @@ $('#btn-legenda').addEventListener('click', () => {
   applyLegendaButton();
 });
 applyLegendaButton();
-$('#btn-repeat').addEventListener('click', () => state.lastSegments.length && speak(state.lastSegments));
-$('#btn-slow').addEventListener('click', () => state.lastSegments.length && speak(state.lastSegments, true));
+// Repetir / devagar: lê só a frase do cartão (é ela que o aluno precisa imitar).
+const phraseOnly = () => (state.lastPhrase ? [{ idioma: 'alvo', texto: state.lastPhrase }] : state.lastSegments);
+$('#btn-repeat').addEventListener('click', () => phraseOnly().length && speak(phraseOnly()));
+$('#btn-slow').addEventListener('click', () => phraseOnly().length && speak(phraseOnly(), true));
 $('#btn-mute').addEventListener('click', () => {
   state.muted = !state.muted;
-  $('#btn-mute').textContent = state.muted ? '🔇 Mudo' : '🔊 Som';
+  $('#btn-mute').textContent = state.muted ? '🔇' : '🔊';
+  $('#btn-mute').title = state.muted ? 'Som desligado' : 'Som ligado';
   if (state.muted) stopSpeaking();
 });
 $('#btn-leave').addEventListener('click', renderDashboard);
+$('#btn-hang').addEventListener('click', renderDashboard);
+$('#btn-chat').addEventListener('click', () => {
+  $('#classroom').classList.toggle('show-transcript');
+  $('#log').scrollTop = $('#log').scrollHeight;
+});
+$('#btn-chat-close').addEventListener('click', () => $('#classroom').classList.remove('show-transcript'));
 $('#btn-next').addEventListener('click', () => {
   $('#btn-next').classList.add('hidden');
   $('#log').innerHTML = '';
