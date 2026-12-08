@@ -180,7 +180,7 @@ export async function speakSegments(segments, opts) {
   });
   // Voz Piper no navegador: gera a próxima frase enquanto a atual toca.
   const piperFor = (c) => {
-    if (!c.piper) c.piper = piperSynth(c.text, c.code, opts.persona);
+    if (!c.piper) c.piper = piperSynth(c.text, c.code, opts.persona, opts.waitVoice ?? 120000);
     return c.piper;
   };
 
@@ -198,10 +198,11 @@ export async function speakSegments(segments, opts) {
             if (type.includes('mpeg') && canStream()) await playStreaming(r, ctl.signal);
             else await playBlob(await r.blob());
             played = true;
+            opts.onEngine?.('api', c.code);
           } else if (r?.status === 501) unavailable.add(c.code);
         } else {
           const b = await c.blob;
-          if (b instanceof Blob) { await playBlob(b); played = true; } else if (b?.status === 501) unavailable.add(c.code);
+          if (b instanceof Blob) { opts.onEngine?.('api', c.code); await playBlob(b); played = true; } else if (b?.status === 501) unavailable.add(c.code);
         }
       }
       if (my !== speakToken) return;
@@ -210,10 +211,11 @@ export async function speakSegments(segments, opts) {
         const wav = await piperFor(c);
         if (next && (!next.req || unavailable.has(next.code))) piperFor(next); // pré-gera a próxima
         if (my !== speakToken) return;
-        if (wav) { await playBlob(wav, c.alvo && opts.slow ? 0.8 : 1); played = true; }
+        if (wav) { opts.onEngine?.('piper', c.code); await playBlob(wav, c.alvo && opts.slow ? 0.8 : 1); played = true; }
       }
       if (!played) {
         const rate = c.alvo && opts.slow ? 0.72 : c.alvo ? 0.92 : 1.0;
+        opts.onEngine?.('browser', c.code);
         await speakBrowser(c.text, c.voiceLang, opts.persona, rate);
       }
     }

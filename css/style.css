@@ -463,3 +463,7 @@ body.speaking .bat-halo::after { border-color: rgba(255, 209, 102, .6); animatio
 .flag .f .flag-img { margin: 0 auto 8px; }
 .flag-tag .flag-img { width: 1.3em; vertical-align: -0.18em; margin-right: 2px; }
 .lesson-title .flag-img { width: 1.25em; }
+.voice-engine { margin-top: 6px; font-size: .75rem; padding: 3px 10px; border-radius: 999px; background: rgba(255, 255, 255, .06); color: var(--muted); max-width: 92%; text-align: center; }
+.voice-engine:empty { display: none; }
+.voice-engine.good { color: #86efac; background: rgba(34, 197, 94, .12); }
+.voice-engine.warn { color: #fcd34d; background: rgba(251, 191, 36, .12); }
