@@ -488,3 +488,7 @@ body.speaking .bat-halo::after { border-color: rgba(255, 209, 102, .6); animatio
 .vl-total .progress { flex: 1; margin: 0; }
 .vl-total span { font-weight: 700; min-width: 44px; text-align: right; }
 #vl-skip { margin-top: 16px; }
+.vl-row .err { font-size: .75rem; color: #fca5a5; margin-top: 3px; }
+.vl-row .err:empty { display: none; }
+#vl-retry { margin-top: 16px; display: block; margin-left: auto; margin-right: auto; }
+#vl-retry.hidden { display: none; }
