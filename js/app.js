@@ -1,5 +1,6 @@
 import {
   auth, onAuthStateChanged, signOut, loadProfile, saveProfile, loadAllProgress, saveProgress, saveInterests, authErrorPt,
+  hojeKey, loadUsoHoje, saveUsoHoje,
 } from './firebase.js';
 import { LANGUAGES, LEVELS, HUMORES, levelIndex, idade, flagImg } from './curriculum.js';
 import { createBat, followCursor, moodFromAnger, setStorm } from './bat.js';
@@ -74,11 +75,71 @@ function percent(p) {
   return Math.round(((before + p.licao) / TOTAL_LESSONS) * 100);
 }
 
+// ---------- Tempo de aula por dia ----------
+const uso = { seg: 0, dia: hojeKey(), salvo: 0 };
+const limiteSeg = () => ([30, 45, 60].includes(Number(state.profile?.limiteMin)) ? Number(state.profile.limiteMin) : 60) * 60;
+function virouDia() {
+  if (uso.dia !== hojeKey()) { uso.dia = hojeKey(); uso.seg = 0; uso.salvo = 0; }
+}
+const minTxt = (seg) => `${Math.floor(seg / 60)} min`;
+function limiteTxt() { const m = limiteSeg() / 60; return m === 60 ? '1 hora' : `${m} min`; }
+function renderUso() {
+  virouDia();
+  const pct = Math.min(100, Math.round((uso.seg / limiteSeg()) * 100));
+  const acabou = uso.seg >= limiteSeg();
+  const resta = Math.max(0, limiteSeg() - uso.seg);
+  $('#uso-txt').innerHTML = acabou
+    ? `<strong>Seu tempo de aula de hoje acabou</strong> (${limiteTxt()}). O morcego te espera amanhã! 🦇💤`
+    : `Hoje: <strong>${minTxt(uso.seg)}</strong> de ${limiteTxt()} · faltam ${Math.ceil(resta / 60)} min`;
+  $('#uso-bar').style.width = pct + '%';
+  $('#uso-card').classList.toggle('acabou', acabou);
+  $('#pm-uso-txt').textContent = `${minTxt(uso.seg)} / ${limiteTxt()}`;
+  $('#pm-uso-bar').style.width = pct + '%';
+}
+async function salvaUso(force = false) {
+  if (!state.user || (!force && uso.seg === uso.salvo)) return;
+  const v = uso.seg;
+  try { await saveUsoHoje(state.user.uid, v, uso.dia); uso.salvo = v; } catch (e) { console.warn('uso', e); }
+}
+function limiteAtingido() {
+  clearInterval(call.usoTimer);
+  call.usoTimer = null;
+  salvaUso(true);
+  stopSpeaking();
+  toast(`⏱️ Acabou o seu tempo de aula de hoje (${limiteTxt()}). Até amanhã! 🦇`);
+  renderDashboard();
+}
+function contaUso() {
+  clearInterval(call.usoTimer);
+  call.usoTimer = setInterval(() => {
+    virouDia();
+    if (document.visibilityState !== 'visible') return;
+    uso.seg++;
+    if (uso.seg % 15 === 0) salvaUso();
+    if (uso.seg >= limiteSeg()) limiteAtingido();
+  }, 1000);
+}
+window.addEventListener('pagehide', () => salvaUso());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') salvaUso(); });
+
+// ---------- Menu do perfil (canto superior esquerdo) ----------
+function fechaMenu() { $('#profile-menu').classList.add('hidden'); $('#btn-profile').setAttribute('aria-expanded', 'false'); }
+$('#btn-profile').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const abrir = $('#profile-menu').classList.contains('hidden');
+  if (abrir) { renderUso(); $('#profile-menu').classList.remove('hidden'); $('#btn-profile').setAttribute('aria-expanded', 'true'); } else fechaMenu();
+});
+document.addEventListener('click', (e) => { if (!e.target.closest('.profile-wrap')) fechaMenu(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fechaMenu(); });
+
 // ---------- Painel ----------
 function renderDashboard() {
   const persona = state.profile.persona;
   $('#hello').textContent = `Olá, ${state.profile.nome}! 🦇`;
   $('#who').textContent = `${state.profile.nome} ${state.profile.sobrenome}`;
+  $('#who-email').textContent = state.profile.email || state.user?.email || '';
+  $('#avatar-ini').textContent = `${state.profile.nome?.[0] || ''}${state.profile.sobrenome?.[0] || ''}`.toUpperCase() || '🦇';
+  renderUso();
   if (!dashBat || dashBat.persona !== persona) {
     $('#dash-bat').innerHTML = '';
     dashBat = createBat(persona);
@@ -118,6 +179,7 @@ function renderDashboard() {
 // ---------- Configurações ----------
 let settingsForm = null;
 $('#btn-settings').addEventListener('click', () => {
+  fechaMenu();
   settingsForm = mountProfileFields($('#settings-fields'), state.profile);
   show('settings');
 });
@@ -298,6 +360,7 @@ function startCall() {
   };
   tick();
   call.timer = setInterval(tick, 1000);
+  contaUso();
   $('#phrase-card').classList.add('hidden');
   $('#pc-alvo').dataset.text = '';
   call.tip = '';
@@ -313,6 +376,7 @@ function startCall() {
 function endCall() {
   clearInterval(call.timer);
   call.timer = null;
+  if (call.usoTimer) { clearInterval(call.usoTimer); call.usoTimer = null; salvaUso(); }
   call.speechId++;
   if (recorder.recording) recorder.stop();
   call.listening = false;
@@ -469,6 +533,12 @@ function showEngine(kind, code) {
 }
 
 function openClass(lang) {
+  virouDia();
+  if (uso.seg >= limiteSeg()) {
+    toast(`⏱️ Você já usou seus ${limiteTxt()} de aula de hoje. Volta amanhã! 🦇`);
+    renderDashboard();
+    return;
+  }
   state.lang = lang;
   state.errosSeguidos = 0;
   const p = prog(lang);
@@ -834,6 +904,8 @@ onAuthStateChanged(auth, async (user) => {
     if (!profile) return location.replace('/login#cadastro');
     state.profile = profile;
     state.progress = await loadAllProgress(user.uid);
+    uso.seg = uso.salvo = await loadUsoHoje(user.uid).catch(() => 0);
+    uso.dia = hojeKey();
     renderDashboard();
     // Logo após o cadastro, o professor já puxa a entrevista do primeiro idioma escolhido.
     if (new URLSearchParams(location.search).has('boasvindas')) {
