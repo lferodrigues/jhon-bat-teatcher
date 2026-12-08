@@ -267,7 +267,7 @@ footer { padding: 30px 0 50px; text-align: center; color: var(--muted); font-siz
 /* ===================== LANDING: prints, níveis, humores, footer ===================== */
 .shots-title { margin: 28px 0 14px; font-size: 1.3rem; }
 .shots { display: grid; gap: 18px; }
-.shots.desktop { grid-template-columns: repeat(3, 1fr); }
+.shots.desktop { grid-template-columns: repeat(2, 1fr); }
 .shots.mobile { grid-template-columns: repeat(3, minmax(0, 260px)); justify-content: center; }
 .shots figure { margin: 0; }
 .shots img { width: 100%; height: auto; display: block; border-radius: 12px; border: 1px solid var(--card-border); box-shadow: 0 20px 50px rgba(0, 0, 0, .45); transition: transform .25s; cursor: zoom-in; }
