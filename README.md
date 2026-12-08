@@ -6,7 +6,7 @@ Plataforma de estudo de idiomas com inteligência artificial em que um morcego p
 
 ## O que tem aqui
 
-- **Landing page** (`index.html`) explicando o projeto, com crédito ao idealizador.
+- **Landing page** (`index.html`) com prints do sistema no computador e no celular (`img/prints/`), passo a passo de como funciona, os 6 níveis, a explicação de cada humor com exemplos e footer "Criado por Felipe Rodrigues" com a logo do feliperodrigues.net como botão. O mesmo selo aparece no rodapé do login e do app.
 - **Login** com e-mail e senha, **recuperação de senha** e **login com o Google** (Firebase Authentication).
 - **Cadastro** que salva no Firebase Realtime Database: nome, sobrenome, data de nascimento, e-mail, idiomas escolhidos, professor (John Bat masculino ou Mary Bat feminina) e humor da IA.
 - **8 idiomas:** Inglês, Espanhol, Italiano, Coreano, Mandarim, Alemão, Latim e Russo. No cadastro o aluno escolhe **no máximo 2** para estudar (dá para trocar depois no perfil).
@@ -22,6 +22,7 @@ Plataforma de estudo de idiomas com inteligência artificial em que um morcego p
 
 ```
 index.html             Landing page
+img/prints/            Prints do sistema usados na landing
 login.html             Entrar / cadastro / recuperar senha / Google
 app.html               Painel de idiomas, perfil e sala de aula
 css/style.css          Visual (céu noturno, morcegos, tempestade)
@@ -95,7 +96,7 @@ Os IDs de voz padrão do ElevenLabs (`nPczCjzI2devNBz1zQrb` para o John e `EXAVI
 
 ## Sobre o modo Pistola 🔞
 
-É um modo de humor para adultos: quando o aluno erra demais, o professor xinga em português de forma escrachada, mas sempre ensina a forma correta em seguida. O prompt proíbe ofensas sobre raça, religião, orientação sexual, gênero, deficiência ou aparência, e ameaças. O modo exige 18+ pela data de nascimento. O quanto o modelo xinga depende do modelo escolhido em `GROQ_MODEL`; se ele estiver "educado demais", teste outro modelo da Groq.
+Modo adulto, escolhido de propósito: quando o aluno erra, o professor xinga em português **sem dó**, com palavrões pesados por extenso (porra, caralho, vai tomar no cu, etc.), e vai escalando a cada erro seguido até a fúria total com tempestade na tela. Mesmo furioso, sempre ensina a forma correta logo depois. Os únicos limites, definidos pelo Felipe: **nada de ofensas de preconceito** (raça, religião, gênero, orientação sexual, deficiência, aparência) **e nada de ameaças**. O modo exige 18+ pela data de nascimento, no navegador e no servidor. Se o modelo da Groq vier "educado demais", teste outro em `GROQ_MODEL`.
 
 ## Modelo de dados (Realtime Database)
 
