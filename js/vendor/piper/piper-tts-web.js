@@ -362,11 +362,12 @@ const _TtsSession = class _TtsSession {
       { executionProviders: ["wasm"] }
     ));
   }
-  async predict(text) {
+  async predict(text, opts = {}) {
     var _a, _b, _c, _d, _e;
     await this.waitReady;
     const sampleRate = __privateGet(this, _modelConfig).audio.sample_rate;
-    const chunks = splitIntoChunks(text);
+    // Jhon Bat: uma inferência por frase, com pausa natural entre elas (como o --sentence_silence do Piper).
+    const chunks = splitIntoChunks(text).flatMap((c) => (c.match(/[^.!?…。！？\n]+[.!?…。！？]*["'”»)]*\s*/g) ?? [c]).map((x) => x.trim()).filter((x) => /[\p{L}\p{N}]/u.test(x)));
     if (chunks.length === 0) throw new Error("No text to predict on.");
     if (chunks.length > 1)
       (_a = __privateGet(this, _logger)) == null ? void 0 : _a.call(this, `Long text - splitting into ${chunks.length} chunks for inference.`);
@@ -383,7 +384,8 @@ const _TtsSession = class _TtsSession {
           total: chunks.length
         });
       }
-      pcms.push(await __privateMethod(this, _TtsSession_instances, predictChunk_fn).call(this, chunks[i]));
+      pcms.push(fadeEdges(await __privateMethod(this, _TtsSession_instances, predictChunk_fn).call(this, chunks[i], opts.lengthScale), sampleRate));
+      if (i < chunks.length - 1) pcms.push(new Float32Array(Math.round(sampleRate * (opts.sentenceSilence ?? 0.35))));
     }
     if (chunks.length > 1) {
       (_d = __privateGet(this, _logger)) == null ? void 0 : _d.call(this, "TTS inference: all chunks complete.");
@@ -413,7 +415,19 @@ _progressCallback = new WeakMap();
 _wasmPaths = new WeakMap();
 _logger = new WeakMap();
 _TtsSession_instances = new WeakSet();
-predictChunk_fn = async function(text) {
+// Suaviza começo e fim de cada trecho (evita estalos) e corta silêncio sobrando nas pontas.
+function fadeEdges(pcm, sampleRate) {
+  const thr = 0.004;
+  let a = 0, b = pcm.length - 1;
+  while (a < b && Math.abs(pcm[a]) < thr) a++;
+  while (b > a && Math.abs(pcm[b]) < thr) b--;
+  const pad = Math.round(sampleRate * 0.04);
+  const out = pcm.slice(Math.max(0, a - pad), Math.min(pcm.length, b + pad + 1));
+  const f = Math.min(Math.round(sampleRate * 0.012), out.length >> 1);
+  for (let i = 0; i < f; i++) { const g = i / f; out[i] *= g; out[out.length - 1 - i] *= g; }
+  return out;
+}
+predictChunk_fn = async function(text, lengthScaleOverride) {
   const input = JSON.stringify([{ text: text.trim() }]);
   const assets = await phonemizerAssets(__privateGet(this, _wasmPaths));
   const phonemeIds = await new Promise(async (resolve, reject) => {
@@ -443,7 +457,7 @@ predictChunk_fn = async function(text) {
   });
   const speakerId = 0;
   const noiseScale = __privateGet(this, _modelConfig).inference.noise_scale;
-  const lengthScale = __privateGet(this, _modelConfig).inference.length_scale;
+  const lengthScale = (__privateGet(this, _modelConfig).inference.length_scale || 1) * (lengthScaleOverride || 1);
   const noiseW = __privateGet(this, _modelConfig).inference.noise_w;
   const session = __privateGet(this, _ortSession);
   const feeds = {

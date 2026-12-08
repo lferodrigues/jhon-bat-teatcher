@@ -128,11 +128,14 @@ export function supported() {
  * Se a voz ainda estiver baixando, espera até `waitMs` (a tela mostra o progresso).
  * Devolve null quando não existe voz humanizada para o caso ou ela falhou.
  */
-export async function synth(text, lang, persona, waitMs = 0) {
+// Ritmo da fala (multiplica o length_scale do modelo: maior = mais devagar e mais claro).
+const RITMO = { pt: 1.2, alvo: 1.3, lento: 1.7 }; // calibrado pelo vídeo de referência (~5 sílabas/s na fala)
+
+export async function synth(text, lang, persona, waitMs = 0, ritmo = 'pt') {
   if (!supported()) return null;
   const id = voiceFor(lang, persona);
   if (!id) return null;
-  const key = `${id}|${text}`;
+  const key = `${id}|${ritmo}|${text}`;
   if (memo.has(key)) { const p = memo.get(key); memo.delete(key); return p; }
   let s = ready.get(id);
   if (!s) {
@@ -143,35 +146,35 @@ export async function synth(text, lang, persona, waitMs = 0) {
     clearTimeout(t);
     if (!s) return null;
   }
-  return run(id, s, text);
+  return run(id, s, text, ritmo);
 }
 
 /** Gera antes o áudio de uma frase que vai ser falada logo (enquanto a anterior toca). */
-export function prefetch(text, lang, persona) {
+export function prefetch(text, lang, persona, ritmo = 'pt') {
   const id = voiceFor(lang, persona);
   const s = id && ready.get(id);
   if (!s) return;
-  const key = `${id}|${text}`;
+  const key = `${id}|${ritmo}|${text}`;
   if (memo.has(key)) return;
   if (memo.size > 30) memo.clear();
-  memo.set(key, run(id, s, text));
+  memo.set(key, run(id, s, text, ritmo));
 }
 
 const memo = new Map();
 const locks = new Map(); // uma frase por vez em cada voz
 
-function run(id, s, text) {
+function run(id, s, text, ritmo = 'pt') {
   const prev = locks.get(id) || Promise.resolve();
-  const p = prev.then(() => predictSafe(id, s, text));
+  const p = prev.then(() => predictSafe(id, s, text, RITMO[ritmo] || 1));
   locks.set(id, p.catch(() => {}));
   return p;
 }
 
-async function predictSafe(id, s, text) {
+async function predictSafe(id, s, text, lengthScale = 1) {
   let timer;
   try {
     return await Promise.race([
-      s.predict(text),
+      s.predict(text, { lengthScale, sentenceSilence: lengthScale > 1.4 ? 0.5 : 0.3 }),
       new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('tempo esgotado')), SYNTH_TIMEOUT); }),
     ]);
   } catch (e) {

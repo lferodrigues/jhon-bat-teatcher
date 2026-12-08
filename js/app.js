@@ -566,7 +566,7 @@ function liveSpeaker() {
       state.lastSegments = spoken.slice();
       if (state.muted) return;
       const code = f.idioma === 'alvo' ? state.lang : 'pt';
-      for (const t of splitText(f.texto.replace(/[*_#`]/g, ''))) prefetchVoice(t, code, state.profile.persona);
+      for (const t of splitText(f.texto.replace(/[*_#`]/g, ''))) prefetchVoice(t, code, state.profile.persona, f.idioma === 'alvo' ? 'alvo' : 'pt');
       if (!started) {
         started = true;
         if (isListening()) { listener.abort(); if (recorder.recording) recorder.stop(); call.listening = false; }
