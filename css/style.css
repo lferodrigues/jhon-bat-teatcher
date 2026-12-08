@@ -564,3 +564,18 @@ svg.bat { pointer-events: none; } /* o morcego voa por cima de botões; não pod
 /* Raios atravessando a tela inteira */
 .storm .bolt { top: -2vh; width: 150px; height: 104vh; filter: drop-shadow(0 0 10px #fde68a) drop-shadow(0 0 28px #f59e0b); }
 .storm .bolt path { fill: #fff7d6; }
+
+/* ---------- Pop-up "instale o app" (PWA) ---------- */
+.pwa-pop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 18px; background: rgba(5, 4, 18, .6); backdrop-filter: blur(4px); opacity: 0; transition: opacity .3s; }
+.pwa-pop.show { opacity: 1; }
+.pwa-card { position: relative; width: min(400px, 100%); text-align: center; padding: 22px 22px 18px; border-radius: 26px; background: radial-gradient(circle at 50% 0%, rgba(139, 92, 246, .35), transparent 60%), #17123a; border: 1px solid rgba(255, 209, 102, .35); box-shadow: 0 30px 80px rgba(0, 0, 0, .6); transform: translateY(24px) scale(.96); transition: transform .35s cubic-bezier(.2, 1.4, .4, 1); }
+.pwa-pop.show .pwa-card { transform: none; }
+.pwa-card h3 { margin: 4px 0 8px; font-family: var(--display); font-size: 1.45rem; color: var(--gold); }
+.pwa-card p { margin: 0 0 14px; color: var(--muted, #c4bde6); line-height: 1.45; }
+.pwa-card .pwa-how { background: rgba(255, 255, 255, .06); border-radius: 14px; padding: 12px; color: var(--text); font-size: .93rem; }
+.pwa-card .pwa-install { width: 100%; margin-bottom: 8px; }
+.pwa-card .pwa-later { width: 100%; }
+.pwa-bat { width: 150px; height: 110px; margin: -6px auto 2px; }
+.pwa-x { position: absolute; top: 10px; right: 12px; background: none; border: 0; color: var(--muted, #aaa); font-size: 1.1rem; cursor: pointer; }
+.pwa-ico { font-size: 1rem; }
+[hidden] { display: none !important; }
