@@ -3,8 +3,8 @@ import {
 } from './firebase.js';
 import { LANGUAGES, LEVELS, HUMORES, levelIndex, idade, flagImg } from './curriculum.js';
 import { createBat, followCursor, moodFromAnger, setStorm } from './bat.js';
-import { speakSegments, stopSpeaking, Recorder, blobToBase64 } from './voice.js';
-import { warmup as warmupVoices, status as voiceStatus } from './piper-voice.js';
+import { speakSegments, stopSpeaking, Recorder, blobToBase64, splitText } from './voice.js';
+import { warmup as warmupVoices, status as voiceStatus, prefetch as prefetchVoice } from './piper-voice.js';
 import { mountProfileFields } from './profile-form.js';
 
 const $ = (s) => document.querySelector(s);
@@ -452,6 +452,82 @@ function openClass(lang) {
   send(p.recentes.length ? '__RETOMAR__' : '__INICIAR__');
 }
 
+// Lê a resposta do /api/chat (streaming SSE ou JSON) e avisa cada fala completa assim que ela chega.
+async function readChat(r, onFala) {
+  const type = r.headers.get('Content-Type') || '';
+  if (!type.includes('event-stream')) {
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Falha ao falar com o professor.');
+    return data;
+  }
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  let text = '';
+  let found = 0;
+  let final = null;
+  const scan = () => {
+    const i = text.indexOf('"falas"');
+    if (i < 0) return;
+    const objs = text.slice(i).match(/\{[^{}]*\}/g) || [];
+    const falas = [];
+    for (const o of objs) {
+      try { const f = JSON.parse(o); if (typeof f.texto === 'string' && f.texto.trim()) falas.push(f); } catch { /* incompleto */ }
+    }
+    while (found < falas.length) {
+      const f = falas[found++];
+      onFala({ idioma: f.idioma === 'alvo' ? 'alvo' : 'pt', texto: f.texto.trim() });
+    }
+  };
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let k;
+    while ((k = buf.indexOf('\n\n')) >= 0) {
+      const ev = buf.slice(0, k).trim();
+      buf = buf.slice(k + 2);
+      if (!ev.startsWith('data:')) continue;
+      const msg = JSON.parse(ev.slice(5));
+      if (msg.error) throw new Error(msg.error);
+      if (msg.final) final = msg.final;
+      if (msg.d) { text += msg.d; scan(); }
+    }
+  }
+  if (!final) throw new Error('A resposta do professor veio cortada. Tente de novo.');
+  if (final.ms) console.info('Jhon Bat: IA respondeu', final.ms);
+  return final;
+}
+
+// Fala as frases na ordem em que chegam, sem esperar a resposta inteira.
+function liveSpeaker() {
+  const id = ++call.speechId;
+  const spoken = [];
+  let chain = Promise.resolve();
+  let started = false;
+  return {
+    push(f) {
+      spoken.push(f);
+      state.lastSegments = spoken.slice();
+      if (state.muted) return;
+      const code = f.idioma === 'alvo' ? state.lang : 'pt';
+      for (const t of splitText(f.texto.replace(/[*_#`]/g, ''))) prefetchVoice(t, code, state.profile.persona);
+      if (!started) {
+        started = true;
+        if (recorder.recording) { recorder.stop(); call.listening = false; }
+        setMicState('wait');
+        setStatus(`${teacherName()} está falando...`);
+      }
+      chain = chain.then(() => (id === call.speechId ? speakAll([f], false) : null)).catch(() => {});
+    },
+    count: () => spoken.length,
+    async finish() {
+      await chain;
+      afterSpeech(id);
+    },
+  };
+}
+
 async function send(message) {
   if (state.busy) return;
   state.busy = true;
@@ -465,6 +541,7 @@ async function send(message) {
   const p = prog(state.lang);
   const entrevista = state.mode === 'entrevista';
   let nextMessage = null;
+  let live = null;
   try {
     const token = await state.user.getIdToken();
     const r = await fetch('/api/chat', {
@@ -486,11 +563,14 @@ async function send(message) {
         interesses: p.interesses || null,
         fraseAlvo: entrevista || isSystem ? '' : ultimaFraseAlvo(p.recentes),
         message,
+        stream: true,
       }),
     });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error || 'Falha ao falar com o professor.');
+    // Resposta em streaming: o professor já começa a falar a 1ª frase enquanto o resto chega.
+    live = liveSpeaker();
+    const data = await readChat(r, (fala) => { typing.remove(); live.push(fala); });
     typing.remove();
+    for (const f of data.falas.slice(live.count())) live.push(f);
     renderBot(data);
     if (!entrevista) headlineFor(data);
     const alvoEl = $('#pc-alvo');
@@ -510,8 +590,8 @@ async function send(message) {
         state.mode = 'aula';
         nextMessage = '__INICIAR__';
       }
-      if (nextMessage) await speak(data.falas); // termina de falar antes de começar a aula
-      else speak(data.falas).catch(() => {});
+      if (nextMessage) await live.finish(); // termina de falar antes de começar a aula
+      else live.finish();
       return;
     }
 
@@ -530,7 +610,7 @@ async function send(message) {
     state.progress[state.lang] = p;
     updateHeader();
     saveProgress(state.user.uid, state.lang, p).catch((e) => toast('Não consegui salvar o progresso: ' + authErrorPt(e)));
-    speak(data.falas).catch(() => {}); // fala sem travar o aluno: ele pode responder a qualquer momento
+    live.finish(); // fala sem travar o aluno: ele pode responder a qualquer momento
   } catch (err) {
     typing.remove();
     addBubble('system', '⚠️ ' + esc(err.message || 'Erro inesperado.'));

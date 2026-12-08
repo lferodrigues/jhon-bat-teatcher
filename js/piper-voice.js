@@ -133,6 +133,8 @@ export async function synth(text, lang, persona, waitMs = 0) {
   if (!supported()) return null;
   const id = voiceFor(lang, persona);
   if (!id) return null;
+  const key = `${id}|${text}`;
+  if (memo.has(key)) { const p = memo.get(key); memo.delete(key); return p; }
   let s = ready.get(id);
   if (!s) {
     const p = session(id);
@@ -142,6 +144,31 @@ export async function synth(text, lang, persona, waitMs = 0) {
     clearTimeout(t);
     if (!s) return null;
   }
+  return run(id, s, text);
+}
+
+/** Gera antes o áudio de uma frase que vai ser falada logo (enquanto a anterior toca). */
+export function prefetch(text, lang, persona) {
+  const id = voiceFor(lang, persona);
+  const s = id && ready.get(id);
+  if (!s) return;
+  const key = `${id}|${text}`;
+  if (memo.has(key)) return;
+  if (memo.size > 30) memo.clear();
+  memo.set(key, run(id, s, text));
+}
+
+const memo = new Map();
+const locks = new Map(); // uma frase por vez em cada voz
+
+function run(id, s, text) {
+  const prev = locks.get(id) || Promise.resolve();
+  const p = prev.then(() => predictSafe(id, s, text));
+  locks.set(id, p.catch(() => {}));
+  return p;
+}
+
+async function predictSafe(id, s, text) {
   let timer;
   try {
     return await Promise.race([

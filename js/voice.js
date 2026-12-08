@@ -245,7 +245,7 @@ export class Recorder {
     this.rec.start();
     this.startedAt = Date.now();
   }
-  watchSilence({ onEnd, onTimeout, onLevel, maxWait = 15000, silence = 1200 }) {
+  watchSilence({ onEnd, onTimeout, onLevel, maxWait = 15000, silence = 900 }) {
     try {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       this.ctx = new Ctx();

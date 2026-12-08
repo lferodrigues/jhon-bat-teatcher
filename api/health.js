@@ -6,7 +6,7 @@ export default async function handler(req, res) {
   const out = {
     regiao_da_funcao: process.env.VERCEL_REGION || 'desconhecida',
     groq_api_key: 'ausente',
-    groq_model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile (padrão)',
+    groq_model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b (padrão)',
     firebase_project_id: process.env.FIREBASE_PROJECT_ID || 'john-bat (padrão)',
     elevenlabs: process.env.ELEVENLABS_API_KEY ? 'configurado' : 'não configurado (usa Piper grátis no navegador)',
   };
@@ -16,7 +16,7 @@ export default async function handler(req, res) {
     if (r.ok) {
       const ids = ((await r.json()).data || []).map((m) => m.id);
       out.groq_api_key = 'ok, aceita pela Groq';
-      const want = (process.env.GROQ_MODEL || 'llama-3.3-70b-versatile').trim();
+      const want = (process.env.GROQ_MODEL || 'openai/gpt-oss-120b').trim();
       out.groq_model_disponivel = ids.includes(want) ? 'sim' : `NÃO — modelos disponíveis: ${ids.filter((i) => !/whisper|tts|guard/i.test(i)).join(', ')}`;
     } else {
       out.groq_api_key = r.status === 401 ? 'INVÁLIDA (a Groq recusou a chave)' : `erro ${r.status} da Groq`;
