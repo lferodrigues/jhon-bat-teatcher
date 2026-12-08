@@ -108,12 +108,14 @@ function session(voiceId) {
 
 /** Começa a baixar/carregar as vozes antes de precisar delas, uma de cada vez (a 1ª fica pronta antes). */
 let chain = Promise.resolve();
-export function warmup(langs, persona) {
+export function warmup(langs, persona, now = false) {
   if (!supported()) return;
+  navigator.storage?.persist?.().catch(() => {}); // pede para o navegador não apagar as vozes salvas
   for (const l of langs) {
     const id = voiceFor(l, persona);
     if (id && !sessions.has(id) && !ready.has(id)) {
-      chain = chain.then(() => session(id)).catch(() => {});
+      if (now) session(id).catch(() => {}); // aula aberta: baixa já, em paralelo
+      else chain = chain.then(() => session(id)).catch(() => {});
     }
   }
 }
