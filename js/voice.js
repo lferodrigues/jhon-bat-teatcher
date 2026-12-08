@@ -136,6 +136,8 @@ function speakBrowser(text, lang, persona, rate) {
   });
 }
 
+const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
+
 let speakToken = 0;
 export function stopSpeaking() {
   speakToken++;
@@ -180,7 +182,7 @@ export async function speakSegments(segments, opts) {
   });
   // Voz Piper no navegador: gera a próxima frase enquanto a atual toca.
   const piperFor = (c) => {
-    if (!c.piper) c.piper = piperSynth(c.text, c.code, opts.persona, opts.waitVoice ?? 0);
+    if (!c.piper) c.piper = piperSynth(c.text, c.code, opts.persona, opts.waitVoice ?? 0, c.alvo ? (opts.slow ? 'lento' : 'alvo') : 'pt');
     return c.piper;
   };
 
@@ -189,6 +191,7 @@ export async function speakSegments(segments, opts) {
     for (let i = 0; i < chunks.length; i++) {
       if (my !== speakToken) return;
       const c = chunks[i];
+      if (i > 0) await pausa(chunks[i - 1].alvo !== c.alvo ? 600 : 300); // respiro entre as frases
       let played = false;
       if (c.req) {
         if (i === 0) {
@@ -211,10 +214,10 @@ export async function speakSegments(segments, opts) {
         const wav = await piperFor(c);
         if (next && (!next.req || unavailable.has(next.code))) piperFor(next); // pré-gera a próxima
         if (my !== speakToken) return;
-        if (wav) { opts.onEngine?.('piper', c.code); await playBlob(wav, c.alvo && opts.slow ? 0.8 : 1); played = true; }
+        if (wav) { opts.onEngine?.('piper', c.code); await playBlob(wav); played = true; }
       }
       if (!played) {
-        const rate = c.alvo && opts.slow ? 0.72 : c.alvo ? 0.92 : 1.0;
+        const rate = c.alvo && opts.slow ? 0.65 : c.alvo ? 0.85 : 0.95;
         opts.onEngine?.('browser', c.code);
         await speakBrowser(c.text, c.voiceLang, opts.persona, rate);
       }
