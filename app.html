@@ -73,13 +73,7 @@
           <div class="progress"><div id="lesson-progress"></div></div>
         </div>
 
-        <div class="call-center">
-          <div class="bat-halo" id="bat-halo"><div class="bat-box" id="class-bat"></div></div>
-          <div class="call-name"><strong id="teacher-name">John Bat</strong> <span class="muted" id="teacher-humor"></span></div>
-          <div class="call-status" id="call-status">Conectando...</div>
-          <div class="muted hidden" id="voice-status"></div>
-        </div>
-
+        <div class="headline" id="headline" aria-live="polite"></div>
         <div class="phrase-card hidden" id="phrase-card">
           <span class="flag-tag" id="pc-flag">🇬🇧 EN</span>
           <div class="pc-pt" id="pc-pt"></div>
@@ -89,6 +83,15 @@
             <button class="chip" id="btn-repeat" type="button">🔁 Repetir</button>
             <button class="chip" id="btn-slow" type="button">🐢 Devagar</button>
           </div>
+        </div>
+
+        <div class="call-center">
+          <div class="bat-halo" id="bat-halo"><div class="bat-box" id="class-bat"></div>
+            <svg class="stage-mic" viewBox="0 0 60 160" aria-hidden="true"><circle class="ring r2" cx="30" cy="30" r="29"/><circle class="ring r1" cx="30" cy="30" r="25"/><rect x="25" y="52" width="10" height="108" rx="3" fill="#111"/><circle cx="30" cy="30" r="21" fill="url(#micg)"/><defs><radialGradient id="micg" cx="35%" cy="30%"><stop offset="0" stop-color="#666"/><stop offset="1" stop-color="#111"/></radialGradient></defs></svg>
+          </div>
+          <div class="call-name"><strong id="teacher-name">John Bat</strong> <span class="muted" id="teacher-humor"></span></div>
+          <div class="call-status" id="call-status">Conectando...</div>
+          <div class="muted hidden" id="voice-status"></div>
         </div>
 
         <div class="caption hidden" id="caption"></div>

@@ -96,6 +96,8 @@ RESPONDA SOMENTE com um objeto JSON válido, neste formato:
   "frase_alvo": "a frase EXATA em ${lang.nome} que o aluno deve falar agora (a que você acabou de ensinar ou a fala dele no diálogo); vazio se for só conversa",
   "traducao": "tradução da frase_alvo para o português (curta e natural); vazio se não houver frase_alvo",
   "pronuncia": "pronúncia aproximada da frase_alvo escrita do jeito que um brasileiro leria (ex.: 'Che ne so!' -> 'kê ne só', 'How are you?' -> 'ráu ár iú?'); vazio se não houver frase_alvo",
+  "chamada": "título curtíssimo (até 5 palavras, MAIÚSCULAS) mostrado em letras grandes na tela, ex.: 'REPETE EM VOZ ALTA', 'O \"SCH\" SOA \"SK\"', 'ÚLTIMA!', 'BORA PRA PRÓXIMA'; dica de pronúncia quando fizer sentido",
+  "destaque": { "trecho": "parte da frase_alvo que o aluno pronunciou errado ou que tem som traiçoeiro (ex.: 'sch'), senão vazio", "som": "como esse trecho soa, escrito para brasileiro (ex.: 'sk')" },
   "correcao": "forma correta da frase do aluno quando ele errou, senão string vazia",
   "resultado": "acerto" | "erro" | "parcial" | "neutro",
   "raiva": número de 0 a 100,
@@ -252,6 +254,10 @@ function normalize(raw, p) {
     expressao: typeof out.expressao === 'string' ? out.expressao : 'sereno',
     licao_concluida: out.licao_concluida === true,
     frase_alvo: typeof out.frase_alvo === 'string' ? out.frase_alvo.trim().slice(0, 300) : '',
+    chamada: typeof out.chamada === 'string' ? out.chamada.trim().slice(0, 40) : '',
+    destaque: out.destaque && typeof out.destaque.trecho === 'string' && out.destaque.trecho.trim()
+      ? { trecho: out.destaque.trecho.trim().slice(0, 30), som: String(out.destaque.som || '').trim().slice(0, 30) }
+      : null,
     traducao: typeof out.traducao === 'string' ? out.traducao.trim().slice(0, 300) : '',
     pronuncia: typeof out.pronuncia === 'string' ? out.pronuncia.trim().slice(0, 300) : '',
     notas: typeof out.notas === 'string' ? out.notas.slice(0, 300) : '',
