@@ -187,3 +187,25 @@ async function predictSafe(id, s, text) {
     clearTimeout(timer);
   }
 }
+
+/**
+ * Prepara (baixa ou carrega do navegador) as vozes humanizadas dos idiomas, todas em paralelo.
+ * onRow(lang, {state, pct, error}) é chamado a cada mudança, para a tela de carregamento.
+ */
+export function prepare(langs, persona, onRow) {
+  navigator.storage?.persist?.().catch(() => {});
+  const jobs = [];
+  for (const lang of [...new Set(langs)]) {
+    const id = supported() ? voiceFor(lang, persona) : null;
+    if (!id) { onRow(lang, { state: 'none' }); continue; }
+    if (ready.has(id)) { onRow(lang, { state: 'ready' }); continue; }
+    onRow(lang, { state: 'loading', pct: progress.get(id) || 0 });
+    const onProg = (e) => { if (e.detail.voiceId === id && !e.detail.ready && !e.detail.failed) onRow(lang, { state: 'loading', pct: e.detail.pct }); };
+    window.addEventListener('jb-voice-progress', onProg);
+    jobs.push(session(id).then(
+      () => onRow(lang, { state: 'ready' }),
+      (e) => onRow(lang, { state: 'broken', error: String(e?.message || e) }),
+    ).finally(() => window.removeEventListener('jb-voice-progress', onProg)));
+  }
+  return Promise.all(jobs);
+}

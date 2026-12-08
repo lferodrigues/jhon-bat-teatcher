@@ -239,7 +239,8 @@ export class Recorder {
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     if (vad) this.watchSilence(vad);
     const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find((m) => MediaRecorder.isTypeSupported?.(m)) || '';
-    this.rec = new MediaRecorder(this.stream, mime ? { mimeType: mime } : undefined);
+    // áudio de voz não precisa de qualidade de música: arquivo menor = envio e transcrição mais rápidos
+    this.rec = new MediaRecorder(this.stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 24000 });
     this.chunks = [];
     this.rec.ondataavailable = (e) => e.data.size && this.chunks.push(e.data);
     this.rec.start();
@@ -300,4 +301,51 @@ export function blobToBase64(blob) {
     r.onerror = reject;
     r.readAsDataURL(blob);
   });
+}
+
+// ---------- Reconhecimento instantâneo do navegador (Chrome, Edge, Safari) ----------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+/**
+ * Ouve o aluno com o reconhecimento de fala do próprio navegador: o texto sai na hora,
+ * sem gravar e enviar áudio. Se não existir ou falhar, o app usa a gravação + Whisper.
+ */
+export class SpeechListener {
+  static supported() { return !!SR; }
+  constructor() { this.rec = null; }
+  get active() { return !!this.rec; }
+  start(lang, { onInterim, onFinal, onNoSpeech, onError }) {
+    const rec = new SR();
+    this.rec = rec;
+    rec.lang = lang;
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
+    let finalText = '';
+    let lastInterim = '';
+    let done = false;
+    const finish = (fn, arg) => { if (done) return; done = true; this.rec = null; fn?.(arg); };
+    this.kill = () => { done = true; };
+    rec.onresult = (e) => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript;
+      }
+      lastInterim = (finalText + interim).trim();
+      onInterim?.(lastInterim);
+    };
+    rec.onerror = (e) => {
+      if (e.error === 'no-speech' || e.error === 'aborted') return finish(onNoSpeech);
+      finish(onError, e.error);
+    };
+    rec.onend = () => {
+      const text = (finalText || lastInterim).trim();
+      if (text) finish(onFinal, text); else finish(onNoSpeech);
+    };
+    rec.start();
+  }
+  /** Para de ouvir e entrega o que já foi reconhecido. */
+  stop() { try { this.rec?.stop(); } catch { /* já parou */ } }
+  abort() { const r = this.rec; this.kill?.(); this.rec = null; try { r?.abort(); } catch { /* já parou */ } }
 }

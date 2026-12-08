@@ -22,6 +22,18 @@
   <main class="container">
     <p id="loading" class="muted">Carregando sua caverna...</p>
 
+    <!-- CARREGAMENTO DAS VOZES -->
+    <section id="voice-loader" class="voice-loader hidden" aria-live="polite">
+      <div class="vl-card">
+        <div class="vl-bat" id="vl-bat"></div>
+        <h2 id="vl-title">Preparando as vozes 🎧</h2>
+        <p class="muted" id="vl-sub">Na primeira vez a gente baixa as vozes humanizadas do seu professor. Depois elas ficam salvas no aparelho e a aula abre na hora.</p>
+        <div class="vl-rows" id="vl-rows"></div>
+        <div class="vl-total"><div class="progress"><div id="vl-bar"></div></div><span id="vl-pct">0%</span></div>
+        <button class="btn ghost small hidden" id="vl-skip" type="button">Entrar agora com a voz do navegador</button>
+      </div>
+    </section>
+
     <!-- PAINEL -->
     <section id="dashboard" class="hidden">
       <div class="dash-head">
