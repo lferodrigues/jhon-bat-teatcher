@@ -191,11 +191,15 @@ function userTurn(message, p) {
   return `O aluno falou: "${message}"${alvo}${lembrete}`;
 }
 
-const FALLBACK_MODELS = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant'];
+// Modelos da OpenAI (gpt-oss) rodando na Groq: 2x a 4x mais rápidos que o Llama 3.3 70B.
+const FALLBACK_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
+const modelList = () => [...new Set([(process.env.GROQ_MODEL || '').trim(), ...FALLBACK_MODELS].filter(Boolean))];
 
 async function groqRequest(model, messages, jsonMode) {
   const body = { model, messages, temperature: 0.8, max_tokens: 900 };
-  if (jsonMode) body.response_format = { type: 'json_object' };
+  if (jsonMode === true) body.response_format = { type: 'json_object' };
+  if (jsonMode === 'stream') body.stream = true;
+  if (/gpt-oss/.test(model)) { body.reasoning_effort = 'low'; body.include_reasoning = false; }
   return fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     headers: { Authorization: `Bearer ${groqKey()}`, 'Content-Type': 'application/json', 'User-Agent': 'jhon-bat/1.0' },
@@ -209,8 +213,7 @@ async function groqRequest(model, messages, jsonMode) {
  * - se o modelo configurado estiver indisponível (400/404), tenta os próximos da lista.
  */
 export async function callGroq(messages) {
-  const preferred = (process.env.GROQ_MODEL || '').trim();
-  const models = [...new Set([preferred, ...FALLBACK_MODELS].filter(Boolean))];
+  const models = modelList();
   let lastErr = null;
   for (const model of models) {
     for (const jsonMode of [true, false]) {
@@ -229,6 +232,46 @@ export async function callGroq(messages) {
       if (err.groqStatus >= 500) continue;
       break; // modelo indisponível ou pedido recusado: tenta o próximo modelo
     }
+  }
+  throw lastErr || httpError(502, 'Não consegui falar com a Groq.');
+}
+
+/**
+ * Versão em streaming: chama onDelta(texto) a cada pedaço e devolve o texto completo.
+ * O navegador começa a falar a 1ª frase enquanto o resto ainda está sendo gerado.
+ */
+export async function streamGroq(messages, onDelta) {
+  let lastErr = null;
+  for (const model of modelList()) {
+    const r = await groqRequest(model, messages, 'stream');
+    if (!r.ok) {
+      const err = await groqError(r, model);
+      if (r.status === 401 || r.status === 403 || r.status === 429) throw err;
+      lastErr = err;
+      continue;
+    }
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    let full = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (payload === '[DONE]') continue;
+        try {
+          const d = JSON.parse(payload).choices?.[0]?.delta?.content;
+          if (d) { full += d; onDelta(d); }
+        } catch { /* linha incompleta */ }
+      }
+    }
+    return full;
   }
   throw lastErr || httpError(502, 'Não consegui falar com a Groq.');
 }
@@ -284,6 +327,26 @@ export default async function handler(req, res) {
       { role: 'user', content: userTurn(p.message.trim(), p) },
     ];
     const parse = (raw) => (entrevista ? normalizeInterview(raw) : normalize(raw, p));
+    if (p.stream) {
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('X-Accel-Buffering', 'no');
+      const send = (obj) => res.write(`data: ${JSON.stringify(obj)}\n\n`);
+      try {
+        const t0 = Date.now();
+        let first = 0;
+        const full = await streamGroq(messages, (d) => { if (!first) first = Date.now() - t0; send({ d }); });
+        let result;
+        try { result = parse(full); } catch { result = parse(await callGroq(messages)); }
+        result.ms = { primeiro_pedaco: first, total: Date.now() - t0 };
+        send({ final: result });
+      } catch (err) {
+        console.error(err); send({ error: err.status ? err.message : 'Erro inesperado. Tente de novo.' });
+      }
+      res.end();
+      return;
+    }
     let result;
     try {
       result = parse(await callGroq(messages));

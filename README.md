@@ -72,7 +72,7 @@ Crie uma chave em [console.groq.com/keys](https://console.groq.com/keys).
 |---|---|---|---|
 | `GROQ_API_KEY` | sim | — | Chave da Groq (chat + transcrição) |
 | `FIREBASE_PROJECT_ID` | não | `john-bat` | Projeto usado para validar o login |
-| `GROQ_MODEL` | não | `llama-3.3-70b-versatile` | Modelo de conversa (ex.: `openai/gpt-oss-120b`) |
+| `GROQ_MODEL` | não | `openai/gpt-oss-120b` | Modelo de conversa (o padrão é o mais rápido com boa qualidade; se o pistola vier educado demais, teste `llama-3.3-70b-versatile`) |
 | `GROQ_STT_MODEL` | não | `whisper-large-v3-turbo` | Modelo de transcrição (ou `whisper-large-v3`) |
 | `ELEVENLABS_API_KEY` | não | — | Voz paga ElevenLabs em vez do Piper grátis (veja abaixo) |
 | `ELEVENLABS_VOICE_JOHN` | não | `nPczCjzI2devNBz1zQrb` | Voz masculina |
