@@ -1,7 +1,7 @@
 import {
   auth, onAuthStateChanged, signOut, loadProfile, saveProfile, loadAllProgress, saveProgress, saveInterests, authErrorPt,
 } from './firebase.js';
-import { LANGUAGES, LEVELS, HUMORES, levelIndex, idade } from './curriculum.js';
+import { LANGUAGES, LEVELS, HUMORES, levelIndex, idade, flagImg } from './curriculum.js';
 import { createBat, followCursor, moodFromAnger, setStorm } from './bat.js';
 import { speakSegments, stopSpeaking, Recorder, blobToBase64 } from './voice.js';
 import { warmup as warmupVoices } from './piper-voice.js';
@@ -92,7 +92,7 @@ function renderDashboard() {
     const card = document.createElement('div');
     card.className = 'card lang-card';
     card.innerHTML = `
-      <div class="top"><span class="f">${L.bandeira}</span><div><h3 style="margin:0">${L.nome}</h3><div class="muted" style="font-size:.85rem">${L.nativo}</div></div></div>
+      <div class="top"><span class="f">${flagImg(code)}</span><div><h3 style="margin:0">${L.nome}</h3><div class="muted" style="font-size:.85rem">${L.nativo}</div></div></div>
       <div class="progress"><div style="width:${percent(p)}%"></div></div>
       <div class="muted" style="font-size:.85rem">${started ? `${lvl.id} · ${lvl.nome} · lição ${p.licao + 1}/${lvl.licoes.length}` : 'Primeiro o professor quer te conhecer 🦇'}</div>
       <div class="actions">
@@ -135,13 +135,13 @@ function updateHeader() {
   const p = prog(state.lang);
   const L = LANGUAGES[state.lang];
   if (state.mode === 'entrevista') {
-    $('#lesson-title').textContent = `${L.bandeira} ${L.nome} · Conhecendo você`;
+    $('#lesson-title').innerHTML = `${flagImg(state.lang)} ${L.nome} · Conhecendo você`;
     $('#lesson-sub').textContent = 'Responda por texto ou voz. Com isso o professor monta aulas do seu jeito.';
     $('#lesson-progress').style.width = '0%';
     return;
   }
   const lvl = LEVELS[levelIndex(p.nivel)];
-  $('#lesson-title').textContent = `${L.bandeira} ${L.nome} · ${lvl.id} ${lvl.nome}`;
+  $('#lesson-title').innerHTML = `${flagImg(state.lang)} ${L.nome} · ${lvl.id} ${lvl.nome}`;
   $('#lesson-sub').textContent = `Lição ${p.licao + 1}/${lvl.licoes.length}: ${lvl.licoes[p.licao]}`;
   $('#lesson-progress').style.width = percent(p) + '%';
   $('#stat-ok').textContent = p.acertos;
@@ -197,7 +197,7 @@ function updatePhraseCard(data) {
   const frase = data.frase_alvo || (data.falas || []).filter((f) => f.idioma === 'alvo').map((f) => f.texto).pop() || '';
   if (!frase) return;
   const L = LANGUAGES[state.lang];
-  $('#pc-flag').textContent = `${L.bandeira} ${state.lang.toUpperCase()}`;
+  $('#pc-flag').innerHTML = `${flagImg(state.lang)} ${state.lang.toUpperCase()}`;
   $('#pc-pt').textContent = data.traducao || '';
   $('#pc-pt').classList.toggle('hidden', !data.traducao);
   const alvo = $('#pc-alvo');
