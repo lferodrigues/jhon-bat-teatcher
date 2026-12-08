@@ -4,7 +4,7 @@ import {
 } from './firebase.js';
 import { LANGUAGES, LEVELS, HUMORES, levelIndex, idade, flagImg } from './curriculum.js';
 import { createBat, followCursor, moodFromAnger, setStorm } from './bat.js';
-import { speakSegments, stopSpeaking, Recorder, blobToBase64, splitText, SpeechListener, geminiOn, preGemini } from './voice.js';
+import { speakSegments, stopSpeaking, Recorder, blobToBase64, splitText, SpeechListener, geminiOn, preGemini, geminiMotivo } from './voice.js';
 import { status as voiceStatus, prefetch as prefetchVoice } from './piper-voice.js';
 import { mountProfileFields } from './profile-form.js';
 
@@ -595,6 +595,13 @@ function showEngine(kind, code) {
     return;
   }
   el.className = 'voice-engine warn';
+  // Primeiro, o motivo de não estar na voz do Google (é a voz principal).
+  const g = geminiMotivo();
+  if (g) {
+    el.textContent = `🤖 Voz reserva: a voz do Google não respondeu (${g.texto})`;
+    el.title = g.texto;
+    return;
+  }
   if (st.state === 'broken') {
     el.textContent = `🤖 Voz do navegador (${nomeLang}): a humanizada falhou`;
     el.title = st.error;
@@ -1023,13 +1030,13 @@ window.addEventListener('jb-voice-progress', (e) => {
     el.classList.add('hidden');
     if (e.detail.ready) {
       const eng = $('#voice-engine');
-      if (eng.classList.contains('warn')) { eng.className = 'voice-engine good'; eng.textContent = '🎙️ Voz humanizada pronta! Entra na próxima fala.'; }
+      if (eng.classList.contains('warn')) { eng.className = 'voice-engine good'; eng.textContent = '🎙️ Voz reserva pronta! Entra na próxima fala.'; }
     }
     return;
   }
   const avg = Math.round([...voiceLoads.values()].reduce((a, b) => a + b, 0) / voiceLoads.size);
   el.classList.remove('hidden');
-  el.textContent = `🎧 Baixando a voz humanizada: ${avg}% (só na primeira vez, depois fica salva)`;
+  el.textContent = `🎧 Baixando a voz reserva: ${avg}% (só na primeira vez, depois fica salva)`;
 });
 
 window.addEventListener('jb-gemini-cota', (e) => {
