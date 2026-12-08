@@ -1,0 +1,14 @@
+{
+  "name": "jhon-bat-teacher",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Jhon Bat — o seu professor de idiomas com inteligência artificial",
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "dev": "vercel dev"
+  },
+  "dependencies": {
+    "jose": "^5.9.6"
+  }
+}

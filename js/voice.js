@@ -1,0 +1,260 @@
+// Voz do professor (TTS) e gravação da fala do aluno (STT via /api/transcribe).
+
+import { synth as piperSynth } from './piper-voice.js';
+
+// ---------- Fala ----------
+let voices = [];
+function refreshVoices() { voices = window.speechSynthesis ? speechSynthesis.getVoices() : []; }
+if (window.speechSynthesis) {
+  refreshVoices();
+  speechSynthesis.addEventListener?.('voiceschanged', refreshVoices);
+}
+
+const FEMALE = /female|feminin|mulher|francisca|luciana|maria|vit[oó]ria|thalita|jenny|aria|ava|emma|sonia|elvira|isabella|elsa|katja|amala|sun-?hi|xiaoxiao|xiaoyi|svetlana|dariya|samantha|monica|paulina|alice|anna|yuna|ting-?ting|milena|helena|laura|google .*(español|italiano|deutsch)$/i;
+const MALE = /\bmale\b|masculin|antonio|donato|guy|davis|andrew|brian|alvaro|diego|conrad|killian|injoon|yunxi|yunjian|dmitry|daniel|jorge|luca|diego|thomas|yuri|aaron|fred|reed|rocko/i;
+
+function scoreVoice(v, lang, persona) {
+  let s = 0;
+  const vl = (v.lang || '').replace('_', '-').toLowerCase();
+  const want = lang.toLowerCase();
+  if (vl === want) s += 10; else if (vl.split('-')[0] === want.split('-')[0]) s += 6; else return -1;
+  if (/natural|neural|online/i.test(v.name)) s += 8; // vozes neurais (Edge/Windows)
+  if (/premium|enhanced|siri/i.test(v.name)) s += 6; // vozes premium (Apple)
+  if (/google/i.test(v.name)) s += 4; // vozes de rede do Chrome
+  if (/compact|espeak/i.test(v.name)) s -= 5;
+  const isF = FEMALE.test(v.name);
+  const isM = MALE.test(v.name);
+  // gênero certo pesa mais que qualidade: John sempre masculino, Mary sempre feminina
+  if (persona === 'mary') { if (isF) s += 12; if (isM) s -= 12; } else { if (isM) s += 12; if (isF) s -= 12; }
+  return s;
+}
+
+export function pickVoice(lang, persona) {
+  if (!voices.length) refreshVoices();
+  let best = null; let bestScore = -1;
+  for (const v of voices) {
+    const sc = scoreVoice(v, lang, persona);
+    if (sc > bestScore) { best = v; bestScore = sc; }
+  }
+  return best;
+}
+
+// ---------- Voz por API (natural) com fallback local ----------
+const unavailable = new Set(); // idiomas sem voz por API no servidor (resposta 501)
+let currentAudio = null;
+let abortCtl = null;
+let warnedAutoplay = false;
+
+/** Quebra o texto em frases curtas: a 1ª frase chega mais rápido e respeita o limite do Groq (200). */
+export function splitText(text, max = 180) {
+  const sentences = text.match(/[^.!?。！？…]+[.!?。！？…]*\s*/g) || [text];
+  const out = [];
+  for (let s of sentences) {
+    s = s.trim();
+    if (!s) continue;
+    while (s.length > max) {
+      let cut = Math.max(s.lastIndexOf(',', max), s.lastIndexOf('，', max), s.lastIndexOf(' ', max));
+      if (cut < max / 3) cut = max;
+      out.push(s.slice(0, cut + 1).trim());
+      s = s.slice(cut + 1).trim();
+    }
+    if (s) out.push(s);
+  }
+  // junta frases muito curtas para não picotar a fala
+  const merged = [];
+  for (const c of out) {
+    const last = merged[merged.length - 1];
+    if (last && last.length + c.length < 90) merged[merged.length - 1] = `${last} ${c}`;
+    else merged.push(c);
+  }
+  return merged;
+}
+
+function playElement(audio) {
+  return new Promise((resolve) => {
+    currentAudio = audio;
+    audio.onended = audio.onerror = () => resolve();
+    audio.play().catch(() => {
+      if (!warnedAutoplay) {
+        warnedAutoplay = true;
+        window.dispatchEvent(new CustomEvent('jb-autoplay-blocked'));
+      }
+      resolve();
+    });
+  });
+}
+
+/** Toca MP3 enquanto ainda está chegando (MediaSource). */
+async function playStreaming(response, signal) {
+  const ms = new MediaSource();
+  const url = URL.createObjectURL(ms);
+  const audio = new Audio(url);
+  await new Promise((r) => ms.addEventListener('sourceopen', r, { once: true }));
+  const sb = ms.addSourceBuffer('audio/mpeg');
+  const reader = response.body.getReader();
+  const appended = () => new Promise((r) => sb.addEventListener('updateend', r, { once: true }));
+  let playing = null;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done || signal.aborted) break;
+      sb.appendBuffer(value);
+      await appended();
+      if (!playing) playing = playElement(audio);
+    }
+    if (ms.readyState === 'open') ms.endOfStream();
+    if (!playing) playing = playElement(audio);
+    await playing;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function playBlob(blob, rate = 1) {
+  const url = URL.createObjectURL(blob);
+  const audio = new Audio(url);
+  audio.playbackRate = rate;
+  try { await playElement(audio); } finally { URL.revokeObjectURL(url); }
+}
+
+const canStream = () => typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported?.('audio/mpeg');
+
+function speakBrowser(text, lang, persona, rate) {
+  return new Promise((resolve) => {
+    if (!window.speechSynthesis) return resolve();
+    const u = new SpeechSynthesisUtterance(text);
+    const v = pickVoice(lang, persona);
+    if (v) u.voice = v;
+    u.lang = v?.lang || lang;
+    u.rate = rate;
+    u.pitch = persona === 'mary' ? 1.05 : 0.95;
+    u.onend = u.onerror = () => resolve();
+    speechSynthesis.speak(u);
+  });
+}
+
+let speakToken = 0;
+export function stopSpeaking() {
+  speakToken++;
+  abortCtl?.abort();
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+}
+
+/**
+ * Fala uma lista de trechos [{idioma: 'pt'|'alvo', texto}].
+ * opts: { langCode: 'en', targetLang: 'en-US', persona, raiva, getToken, slow, onTalk(bool) }
+ * Pede o áudio de todas as frases em paralelo e toca em ordem; a primeira toca enquanto chega.
+ */
+export async function speakSegments(segments, opts) {
+  stopSpeaking();
+  const my = ++speakToken;
+  const ctl = new AbortController();
+  abortCtl = ctl;
+  const token = opts.getToken ? await opts.getToken() : null;
+
+  const chunks = [];
+  for (const seg of segments) {
+    const clean = seg.texto.replace(/[*_#`]/g, '');
+    const alvo = seg.idioma === 'alvo';
+    for (const text of splitText(clean)) {
+      chunks.push({ text, code: alvo ? opts.langCode : 'pt', voiceLang: alvo ? opts.targetLang : 'pt-BR', alvo });
+    }
+  }
+  // Dispara todas as requisições já (em paralelo).
+  for (const c of chunks) {
+    if (!token || unavailable.has(c.code)) continue;
+    c.req = fetch('/api/tts', {
+      method: 'POST',
+      signal: ctl.signal,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ text: c.text, persona: opts.persona, lang: c.code, slow: !!opts.slow && c.alvo, raiva: opts.raiva || 0 }),
+    }).catch(() => null);
+  }
+  // A partir da 2ª frase, já vai baixando o áudio inteiro enquanto a 1ª toca.
+  chunks.forEach((c, i) => {
+    if (i > 0 && c.req) c.blob = c.req.then((r) => (r && r.ok ? r.blob() : r)).catch(() => null);
+  });
+  // Voz Piper no navegador: gera a próxima frase enquanto a atual toca.
+  const piperFor = (c) => {
+    if (!c.piper) c.piper = piperSynth(c.text, c.code, opts.persona);
+    return c.piper;
+  };
+
+  opts.onTalk?.(true);
+  try {
+    for (let i = 0; i < chunks.length; i++) {
+      if (my !== speakToken) return;
+      const c = chunks[i];
+      let played = false;
+      if (c.req) {
+        if (i === 0) {
+          const r = await c.req;
+          if (r?.ok) {
+            const type = r.headers.get('Content-Type') || '';
+            if (type.includes('mpeg') && canStream()) await playStreaming(r, ctl.signal);
+            else await playBlob(await r.blob());
+            played = true;
+          } else if (r?.status === 501) unavailable.add(c.code);
+        } else {
+          const b = await c.blob;
+          if (b instanceof Blob) { await playBlob(b); played = true; } else if (b?.status === 501) unavailable.add(c.code);
+        }
+      }
+      if (my !== speakToken) return;
+      if (!played) {
+        const next = chunks[i + 1];
+        const wav = await piperFor(c);
+        if (next && (!next.req || unavailable.has(next.code))) piperFor(next); // pré-gera a próxima
+        if (my !== speakToken) return;
+        if (wav) { await playBlob(wav, c.alvo && opts.slow ? 0.8 : 1); played = true; }
+      }
+      if (!played) {
+        const rate = c.alvo && opts.slow ? 0.72 : c.alvo ? 0.92 : 1.0;
+        await speakBrowser(c.text, c.voiceLang, opts.persona, rate);
+      }
+    }
+  } catch (e) {
+    if (e?.name !== 'AbortError') console.warn('voz', e);
+  } finally {
+    if (my === speakToken) opts.onTalk?.(false);
+  }
+}
+
+// ---------- Gravação ----------
+export class Recorder {
+  constructor() { this.rec = null; this.chunks = []; this.stream = null; }
+  static supported() { return !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder); }
+  async start() {
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find((m) => MediaRecorder.isTypeSupported?.(m)) || '';
+    this.rec = new MediaRecorder(this.stream, mime ? { mimeType: mime } : undefined);
+    this.chunks = [];
+    this.rec.ondataavailable = (e) => e.data.size && this.chunks.push(e.data);
+    this.rec.start();
+    this.startedAt = Date.now();
+  }
+  stop() {
+    return new Promise((resolve) => {
+      if (!this.rec) return resolve(null);
+      this.rec.onstop = () => {
+        this.stream.getTracks().forEach((t) => t.stop());
+        const type = this.rec.mimeType || 'audio/webm';
+        const blob = new Blob(this.chunks, { type });
+        this.rec = null;
+        resolve(Date.now() - this.startedAt < 400 ? null : blob);
+      };
+      this.rec.stop();
+    });
+  }
+  get recording() { return !!this.rec; }
+}
+
+export function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1]);
+    r.onerror = reject;
+    r.readAsDataURL(blob);
+  });
+}
