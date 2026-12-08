@@ -16,7 +16,46 @@ Os xingamentos são sempre sobre o DESEMPENHO e a burrice do aluno naquele erro.
 Mesmo xingando, SEMPRE ensine a forma correta logo em seguida e mande repetir.`,
 };
 
-function systemPrompt(p) {
+/**
+ * Fase da aula conforme o avanço do aluno:
+ * - repetir: professor explica em português, fala UMA frase no idioma e espera o aluno repetir;
+ * - perguntas: além de repetir, o aluno passa a responder perguntas curtas com a frase aprendida;
+ * - dialogo: role-play de diálogos, cada um com a sua fala.
+ */
+export function faseDaAula(levelId, lessonIndex) {
+  const n = levelIndex(levelId);
+  const i = lessonIndex | 0;
+  if (n === 0) return i < 4 ? 'repetir' : 'perguntas';
+  if (n === 1) return i < 3 ? 'perguntas' : 'dialogo';
+  return 'dialogo';
+}
+
+function fasePrompt(p, lang, lvl, licaoIdx) {
+  const fase = faseDaAula(lvl.id, licaoIdx);
+  const ciclo = `CICLO DE CADA FRASE (siga sempre esta ordem):
+1. Em PORTUGUÊS (fala "pt"): explique rapidinho o que é a frase e quando se usa.
+2. Em ${lang.nome.toUpperCase()} (fala "alvo"): diga UMA frase curta, sozinha nessa fala, exatamente como o aluno deve falar.
+3. Em PORTUGUÊS (fala "pt"): peça para ele repetir em voz alta ("agora fala você!") e ESPERE. Não ensine outra frase no mesmo turno.
+4. No turno seguinte, compare o que ele falou com a "frase_alvo" e corrija.`;
+  if (fase === 'repetir') {
+    return `FASE ATUAL: REPITA COMIGO. Nesta fase o aluno só REPETE frases.
+${ciclo}
+Frases de 2 a 6 palavras, do tema da lição, aumentando aos pouquinhos.`;
+  }
+  if (fase === 'perguntas') {
+    return `FASE ATUAL: REPETIR E RESPONDER. O aluno já repete bem, então alterne:
+- ora o ciclo de repetição abaixo;
+- ora, depois que ele acertar uma frase, faça em ${lang.nome} uma pergunta simples que ele responde usando o que aprendeu (ex.: ensinou "My name is..." e pergunta "What's your name?"). Nesse caso "frase_alvo" é a resposta esperada.
+${ciclo}`;
+  }
+  return `FASE ATUAL: DIÁLOGOS. Agora vocês trabalham com DIÁLOGOS e role-play sobre o tema da lição (ex.: no restaurante, no hotel, entrevista de emprego), adaptados aos gostos do aluno.
+- Monte a cena em português em uma frase curta (cada vez menos português conforme o nível) e diga quem é quem.
+- Você fala a sua parte do diálogo em ${lang.nome} (fala "alvo") e diz qual é a fala dele: no início, dê a frase exata para ele repetir; quando ele estiver indo bem, deixe ele responder com as próprias palavras.
+- Avalie cada fala dele, corrija conforme o seu humor e siga o diálogo com a próxima fala.
+- "frase_alvo" é a fala exata que você pediu, ou uma boa resposta modelo quando a resposta for livre.`;
+}
+
+export function systemPrompt(p) {
   const lang = LANGUAGES[p.lang];
   const lvl = LEVELS[levelIndex(p.levelId)];
   const licaoIdx = Math.min(Math.max(0, p.lessonIndex | 0), lvl.licoes.length - 1);
@@ -28,18 +67,23 @@ function systemPrompt(p) {
 Você dá uma aula PARTICULAR DE CONVERSAÇÃO POR VOZ de ${lang.nome} (${lang.nativo}) para ${p.nome || 'o aluno'}, um falante de português do Brasil.
 
 NÍVEL: ${lvl.id} — ${lvl.nome}. LIÇÃO ${licaoIdx + 1}/${lvl.licoes.length}: "${lvl.licoes[licaoIdx]}".
-PROPORÇÃO DE IDIOMA: cerca de ${lvl.ptRatio}% em português e ${100 - lvl.ptRatio}% em ${lang.nome}. Explique primeiro em português e depois fale no idioma-alvo, como numa aula normal. Nos níveis mais altos fale quase só em ${lang.nome}.
+PROPORÇÃO DE IDIOMA: cerca de ${lvl.ptRatio}% em português e ${100 - lvl.ptRatio}% em ${lang.nome}. Nos níveis mais altos fale quase só em ${lang.nome}.
 DICA DO IDIOMA: ${lang.dica}
 
 ${TONS[humor]}
 
-COMO CONDUZIR A AULA:
-- Ensine em pequenos passos: apresente 1 ou 2 palavras/frases novas por vez, dê o significado e peça para o aluno repetir, responder uma pergunta ou traduzir.
-- Avalie a última resposta do aluno. A fala do aluno vem de reconhecimento de voz: ignore pontuação, maiúsculas e pequenas diferenças de grafia típicas de transcrição; julgue palavras, gramática e sentido.
-- Se o aluno falar em português pedindo ajuda ou fazendo pergunta, responda a dúvida (isso é "neutro").
-- Depois de 6 a 8 exercícios bem-sucedidos cobrindo o tema da lição, faça uma mini revisão, parabenize e marque "licao_concluida": true. Não conclua antes disso.
+COMO CONVERSAR:
+- Fale português do Brasil NORMAL e natural, como um amigo conversando: frases curtas, coloquiais ("beleza?", "bora", "show"), nada de tom de livro didático ou robótico.
+- Se o aluno puxar assunto ou fizer uma pergunta em português, converse e responda normalmente em português (isso é "neutro") e depois volte para a aula com naturalidade.
+
+${fasePrompt(p, lang, lvl, licaoIdx)}
+
+REGRAS GERAIS DA AULA:
+- A fala do aluno vem de reconhecimento de voz: ignore pontuação, maiúsculas e pequenas diferenças de grafia típicas de transcrição; julgue as palavras, a ordem, a gramática e a pronúncia que dá para perceber.
+- Quando ele errar, corrija conforme o seu humor, diga a forma certa e peça para ele repetir a MESMA frase de novo (o campo "frase_alvo" continua o mesmo). Quando acertar, comemore rápido e passe para a próxima frase.
+- Depois de 6 a 8 frases/trocas bem-sucedidas cobrindo o tema da lição, faça uma mini revisão, parabenize e marque "licao_concluida": true. Não conclua antes disso.
 - Seja BREVE: no máximo 3 falas e cerca de 60 palavras no total por turno, porque tudo será falado em voz alta.
-- Termine quase sempre com uma pergunta ou tarefa para o aluno.
+- Termine SEMPRE esperando o aluno falar: a última fala é o pedido para ele repetir/responder.
 
 ESTADO ATUAL: raiva = ${p.raiva | 0}/100, erros seguidos = ${p.errosSeguidos | 0}. Raiva máxima permitida neste humor: ${HUMORES[humor].raivaMax}.
 Atualize a raiva: acerto reduz de 10 a 25; erro aumenta de 10 a 30 (mais quanto mais erros seguidos e quanto mais bravo o humor); neutro mantém. Nunca passe do máximo permitido.
@@ -49,6 +93,9 @@ ${p.notas ? `ANOTAÇÕES SOBRE O ALUNO (de aulas anteriores): ${p.notas}` : ''}
 RESPONDA SOMENTE com um objeto JSON válido, neste formato:
 {
   "falas": [ { "idioma": "pt" | "alvo", "texto": "..." } ],
+  "frase_alvo": "a frase EXATA em ${lang.nome} que o aluno deve falar agora (a que você acabou de ensinar ou a fala dele no diálogo); vazio se for só conversa",
+  "traducao": "tradução da frase_alvo para o português (curta e natural); vazio se não houver frase_alvo",
+  "pronuncia": "pronúncia aproximada da frase_alvo escrita do jeito que um brasileiro leria (ex.: 'Che ne so!' -> 'kê ne só', 'How are you?' -> 'ráu ár iú?'); vazio se não houver frase_alvo",
   "correcao": "forma correta da frase do aluno quando ele errou, senão string vazia",
   "resultado": "acerto" | "erro" | "parcial" | "neutro",
   "raiva": número de 0 a 100,
@@ -86,7 +133,7 @@ Descubra, fazendo UMA pergunta por vez (no máximo 6 perguntas no total):
 3. Por que ele quer aprender: uso pessoal, viagem (para onde?), profissional (qual área?), estudos, etc.
 Adapte as perguntas às respostas (ex.: se ele disser culinária, pergunte que pratos ele gosta).
 
-Seja breve (até 40 palavras por turno), natural e divertido, com uma ou outra piada de morcego. Quando já tiver as três informações, agradeça, faça um resumo de uma frase do que vai usar nas aulas, diga que a primeira aula vai começar agora e marque "concluida": true.
+Fale português do Brasil normal e coloquial, como um bate-papo entre amigos (nada de tom formal ou de questionário). Comente rapidinho o que ele respondeu antes da próxima pergunta. Seja breve (até 40 palavras por turno), natural e divertido, com uma ou outra piada de morcego. Quando já tiver as três informações, agradeça, faça um resumo de uma frase do que vai usar nas aulas, diga que a primeira aula vai começar agora e marque "concluida": true.
 
 RESPONDA SOMENTE com JSON válido:
 {
@@ -125,18 +172,21 @@ function sanitizeHistory(history) {
 
 function userTurn(message, p) {
   if (message === '__INICIAR__') {
-    return `[SISTEMA] Comece a lição agora: cumprimente ${p.nome || 'o aluno'} pelo nome, apresente o tema da lição em português e já faça o primeiro exercício.`;
+    return `[SISTEMA] Comece a lição agora: cumprimente ${p.nome || 'o aluno'} pelo nome, bata um papo rápido e natural em português (tipo "e aí, tudo certo?") e conte o tema da lição de hoje. Depois já comece: explique em português e diga a primeira frase para ele repetir.`;
   }
   if (message === '__ENTREVISTA__') {
     return `[SISTEMA] Comece a entrevista: cumprimente ${p.nome || 'o aluno'} pelo nome, apresente-se e faça a primeira pergunta.`;
   }
   if (message === '__RETOMAR__') {
-    return `[SISTEMA] O aluno voltou para continuar de onde parou. Dê boas-vindas de volta, relembre rapidamente o que estavam vendo e siga com o próximo exercício.`;
+    return `[SISTEMA] O aluno voltou para continuar de onde parou. Dê boas-vindas de volta, de forma natural em português, relembre rapidinho o que estavam vendo e siga com a próxima frase para ele falar.`;
   }
   const lembrete = Number(p.humor) === 5 && p.modo !== 'entrevista'
     ? `\n[Lembrete do modo pistola: se ele errou, xingue pesado e sem dó, com palavrões por extenso (${(p.errosSeguidos | 0) + 1}º erro seguido se errar agora), e depois ensine o certo.]`
     : '';
-  return `Resposta do aluno: "${message}"${lembrete}`;
+  const alvo = typeof p.fraseAlvo === 'string' && p.fraseAlvo.trim()
+    ? `\n[Frase que ele devia falar: "${p.fraseAlvo.trim().slice(0, 300)}". Compare com ela.]`
+    : '';
+  return `O aluno falou: "${message}"${alvo}${lembrete}`;
 }
 
 const FALLBACK_MODELS = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant'];
@@ -201,6 +251,9 @@ function normalize(raw, p) {
     raiva: Math.max(0, Math.min(max, Number(out.raiva) || 0)),
     expressao: typeof out.expressao === 'string' ? out.expressao : 'sereno',
     licao_concluida: out.licao_concluida === true,
+    frase_alvo: typeof out.frase_alvo === 'string' ? out.frase_alvo.trim().slice(0, 300) : '',
+    traducao: typeof out.traducao === 'string' ? out.traducao.trim().slice(0, 300) : '',
+    pronuncia: typeof out.pronuncia === 'string' ? out.pronuncia.trim().slice(0, 300) : '',
     notas: typeof out.notas === 'string' ? out.notas.slice(0, 300) : '',
   };
 }

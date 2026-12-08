@@ -228,8 +228,14 @@ export async function speakSegments(segments, opts) {
 export class Recorder {
   constructor() { this.rec = null; this.chunks = []; this.stream = null; }
   static supported() { return !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder); }
-  async start() {
+  /**
+   * Começa a gravar. Com `vad`, detecta sozinho quando o aluno terminou de falar
+   * (modo chamada de voz): chama vad.onEnd() após ~1,2 s de silêncio depois da fala,
+   * ou vad.onTimeout() se ele não falar nada em vad.maxWait ms.
+   */
+  async start(vad = null) {
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    if (vad) this.watchSilence(vad);
     const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find((m) => MediaRecorder.isTypeSupported?.(m)) || '';
     this.rec = new MediaRecorder(this.stream, mime ? { mimeType: mime } : undefined);
     this.chunks = [];
@@ -237,7 +243,39 @@ export class Recorder {
     this.rec.start();
     this.startedAt = Date.now();
   }
+  watchSilence({ onEnd, onTimeout, onLevel, maxWait = 15000, silence = 1200 }) {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new Ctx();
+      const src = this.ctx.createMediaStreamSource(this.stream);
+      const an = this.ctx.createAnalyser();
+      an.fftSize = 1024;
+      src.connect(an);
+      const buf = new Float32Array(an.fftSize);
+      const t0 = performance.now();
+      let spokeAt = 0; let lastLoud = 0; let floor = 0.01;
+      const tick = () => {
+        if (!this.rec) return;
+        an.getFloatTimeDomainData(buf);
+        let sum = 0;
+        for (const v of buf) sum += v * v;
+        const rms = Math.sqrt(sum / buf.length);
+        const now = performance.now();
+        if (now - t0 < 500) floor = Math.max(floor, rms * 1.5); // ruído de fundo
+        const loud = rms > Math.max(0.02, floor * 2);
+        onLevel?.(Math.min(1, rms * 8));
+        if (loud) { lastLoud = now; if (!spokeAt) spokeAt = now; }
+        if (spokeAt && now - lastLoud > silence && lastLoud - spokeAt > 250) return onEnd?.();
+        if (!spokeAt && now - t0 > maxWait) return onTimeout?.();
+        this.raf = requestAnimationFrame(tick);
+      };
+      this.raf = requestAnimationFrame(tick);
+    } catch { /* sem detecção automática: o aluno toca no botão */ }
+  }
   stop() {
+    cancelAnimationFrame(this.raf);
+    this.ctx?.close().catch(() => {});
+    this.ctx = null;
     return new Promise((resolve) => {
       if (!this.rec) return resolve(null);
       this.rec.onstop = () => {
