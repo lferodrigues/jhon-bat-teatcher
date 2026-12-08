@@ -606,3 +606,12 @@ body.thinking .bat-halo::before {
 .ao-vivo .novo { animation: palavra-entra .28s ease-out; }
 @keyframes palavra-entra { from { transform: translateY(8px) scale(1.25); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (min-width: 1000px) { .ao-vivo { font-size: 1.6rem; } }
+
+/* Página 404 */
+.erro-404 { min-height: calc(100svh - 90px); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; padding-bottom: 40px; position: relative; z-index: 2; }
+.erro-num { display: flex; align-items: center; justify-content: center; gap: 4px; font-family: var(--display); font-weight: 700; font-size: clamp(6rem, 22vw, 11rem); line-height: 1; color: var(--gold); text-shadow: 0 8px 40px rgba(255, 209, 102, .35); }
+.erro-bat { width: clamp(150px, 30vw, 240px); height: clamp(112px, 22vw, 180px); }
+.erro-404 h1 { font-family: var(--display); font-size: clamp(1.6rem, 5vw, 2.4rem); margin: 6px 0 0; }
+.erro-404 p { max-width: 520px; margin: 0; }
+.erro-frase { padding: 10px 16px; border-radius: 14px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .1); }
+.erro-botoes { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 10px; }
