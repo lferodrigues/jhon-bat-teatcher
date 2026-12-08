@@ -200,11 +200,67 @@ function updatePhraseCard(data) {
   $('#pc-flag').textContent = `${L.bandeira} ${state.lang.toUpperCase()}`;
   $('#pc-pt').textContent = data.traducao || '';
   $('#pc-pt').classList.toggle('hidden', !data.traducao);
-  $('#pc-alvo').textContent = frase;
+  const alvo = $('#pc-alvo');
+  const changed = alvo.dataset.text !== frase;
+  alvo.dataset.text = frase;
+  alvo.innerHTML = marcaDestaque(frase, data.destaque);
+  alvo.classList.remove('karaoke');
+  if (changed) { const c = $('#phrase-card'); c.classList.remove('swap'); void c.offsetWidth; c.classList.add('swap'); }
   $('#pc-pron').textContent = data.pronuncia || '';
   $('#pc-pron').classList.toggle('hidden', !data.pronuncia);
   $('#phrase-card').classList.remove('hidden');
   state.lastPhrase = frase;
+}
+
+// Marca no cartão o trecho de pronúncia traiçoeira: riscado, com o som certo em cima.
+function marcaDestaque(frase, d) {
+  if (!d || !d.trecho) return esc(frase);
+  const i = frase.toLowerCase().indexOf(d.trecho.toLowerCase());
+  if (i < 0) return esc(frase);
+  const t = frase.slice(i, i + d.trecho.length);
+  const som = d.som ? `<span class="som">${esc(d.som)}</span>` : '';
+  return `${esc(frase.slice(0, i))}<span class="hl">${som}<span class="risco">${esc(t)}</span></span>${esc(frase.slice(i + t.length))}`;
+}
+
+// Letreiro grande no topo (como legenda de vídeo): REPETE EM VOZ ALTA, SUA VEZ!, QUASE!...
+let headlineTimer = null;
+function setHeadline(text, kind = 'tip', ms = 0) {
+  clearTimeout(headlineTimer);
+  const el = $('#headline');
+  el.textContent = text || '';
+  el.className = `headline ${kind}`;
+  if (text) { el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); }
+  if (ms) headlineTimer = setTimeout(() => setHeadline(call.tip, 'tip'), ms);
+}
+const ERROU = { 1: 'QUASE!', 2: 'QUASE!', 3: 'DE NOVO!', 4: 'ERROU, CRIATURA!', 5: 'QUE PORRA É ESSA?!' };
+function headlineFor(data) {
+  call.tip = data.chamada || (data.frase_alvo ? 'REPETE EM VOZ ALTA' : '');
+  if (data.resultado === 'acerto') return setHeadline('ISSO! 🎉', 'good', 1800);
+  if (data.resultado === 'parcial') return setHeadline('QUASE!', 'bad', 1800);
+  if (data.resultado === 'erro') return setHeadline(ERROU[state.profile.humor] || 'QUASE!', 'bad', 2200);
+  setHeadline(call.tip, 'tip');
+}
+
+// Modo "sua vez": fundo escurece, microfone aparece e a frase vai ficando verde enquanto você fala.
+function yourTurn(on) {
+  $('.call').classList.toggle('your-turn', on);
+  const alvo = $('#pc-alvo');
+  if (on) {
+    call.fill = 0; call.lastT = performance.now();
+    setHeadline('SUA VEZ!', 'turn');
+    if (alvo.dataset.text) { alvo.textContent = alvo.dataset.text; alvo.classList.add('karaoke'); alvo.style.setProperty('--fill', '0%'); }
+  } else {
+    if (alvo.classList.contains('karaoke')) alvo.style.setProperty('--fill', '100%');
+    setHeadline(call.tip, 'tip');
+  }
+}
+function karaokeTick(level) {
+  const now = performance.now();
+  const dt = now - (call.lastT || now);
+  call.lastT = now;
+  const len = Math.max(4, ($('#pc-alvo').dataset.text || '').length);
+  if (level > 0.16) call.fill = Math.min(96, (call.fill || 0) + (dt / (len * 70)) * 100);
+  $('#pc-alvo').style.setProperty('--fill', call.fill.toFixed(1) + '%');
 }
 
 // ---------- Chamada de voz ----------
@@ -218,6 +274,8 @@ function setMicState(kind) {
   el.querySelector('span').textContent = { open: 'Microfone aberto', closed: 'Microfone fechado', wait: 'Aguarde...' }[kind];
   $('#mic').classList.toggle('rec', kind === 'open');
   $('#bat-halo').classList.toggle('listening', kind === 'open');
+  if (kind === 'open') yourTurn(true);
+  else if ($('.call').classList.contains('your-turn')) yourTurn(false);
 }
 
 function startCall() {
@@ -230,6 +288,10 @@ function startCall() {
   tick();
   call.timer = setInterval(tick, 1000);
   $('#phrase-card').classList.add('hidden');
+  $('#pc-alvo').dataset.text = '';
+  call.tip = '';
+  setHeadline('');
+  $('.call').classList.remove('your-turn');
   $('#caption').innerHTML = '';
   applyLegendaButton();
   fillHumorSelect();
@@ -284,7 +346,7 @@ async function startListening(auto = false) {
       maxWait: 15000,
       onEnd: () => finishListening(),
       onTimeout: () => { recorder.stop(); call.listening = false; setMicState('closed'); setStatus('Toque no 🎤 quando quiser falar'); },
-      onLevel: (v) => $('#bat-halo').style.setProperty('--lvl', v.toFixed(2)),
+      onLevel: (v) => { $('#bat-halo').style.setProperty('--lvl', v.toFixed(2)); karaokeTick(v); },
     });
     call.listening = true;
     setMicState('open');
@@ -365,6 +427,7 @@ async function send(message) {
   state.busy = true;
   setComposer(false);
   const isSystem = message.startsWith('__');
+  if (recorder.recording) { call.speechId++; recorder.stop(); call.listening = false; }
   if (!isSystem) addBubble('me', esc(message));
   const typing = addBubble('typing', `${teacherName()} está pensando... 🦇`);
   setStatus('Pensando... 🦇');
@@ -399,6 +462,9 @@ async function send(message) {
     if (!r.ok) throw new Error(data.error || 'Falha ao falar com o professor.');
     typing.remove();
     renderBot(data);
+    if (!entrevista) headlineFor(data);
+    const alvoEl = $('#pc-alvo');
+    if (alvoEl.classList.contains('karaoke')) { alvoEl.classList.remove('karaoke'); alvoEl.textContent = alvoEl.dataset.text || ''; }
 
     if (entrevista) {
       if (!isSystem) state.interviewHist.push({ role: 'user', content: message });

@@ -399,3 +399,59 @@ body.speaking .bat-halo::after { border-color: rgba(255, 209, 102, .6); animatio
   .call-center { min-height: 190px; }
   .call-controls { gap: 14px; }
 }
+
+/* ===================== AULA ESTILO VÍDEO ===================== */
+.call { transition: background .5s; }
+.call::before { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, #3a3a3f, #6b6b70 60%, #4a4a4f); opacity: 0; transition: opacity .45s; pointer-events: none; z-index: 0; }
+.call > * { position: relative; z-index: 1; }
+.call.your-turn::before { opacity: .92; }
+.headline { min-height: 2.6em; display: flex; align-items: flex-end; justify-content: center; text-align: center; font-family: var(--display); font-weight: 700;
+  font-size: clamp(1.25rem, 5.6vw, 1.7rem); line-height: 1.1; letter-spacing: .5px; text-transform: uppercase; padding: 0 8px; margin-top: 6px;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, .55), 0 0 18px rgba(0, 0, 0, .35); }
+.headline.tip { color: #ffd84d; }
+.headline.turn { color: #fff; }
+.headline.bad { color: #ff6b6b; }
+.headline.good { color: #4ade80; }
+.headline.show { animation: headline-in .35s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes headline-in { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+.phrase-card { margin-top: 18px; }
+.phrase-card.swap { animation: card-swap .45s ease-out; }
+@keyframes card-swap { 0% { opacity: 0; transform: translateY(-8px) scale(.96); } 100% { opacity: 1; transform: none; } }
+.pc-alvo .hl { position: relative; display: inline-block; }
+.pc-alvo .risco { position: relative; }
+.pc-alvo .risco::after { content: ''; position: absolute; left: -4%; right: -4%; top: 50%; height: 3px; background: #d92d2d; border-radius: 2px; transform: rotate(-12deg); animation: risco .4s ease-out; }
+@keyframes risco { from { right: 104%; } }
+.pc-alvo .som { position: absolute; left: 50%; bottom: 88%; transform: translateX(-50%); font-family: var(--font); font-size: .42em; color: #16a34a; font-weight: 800; letter-spacing: .5px; white-space: nowrap; }
+.pc-alvo.karaoke { text-transform: uppercase; color: transparent; -webkit-text-stroke: 1.2px #16a34a; --fill: 0%;
+  background: linear-gradient(90deg, #22c55e var(--fill), #e5e7eb var(--fill)); -webkit-background-clip: text; background-clip: text; transition: --fill .1s; }
+.your-turn .phrase-card .pc-pron, .your-turn .phrase-card .pc-actions { visibility: hidden; }
+.call-center { min-height: 260px; }
+.bat-halo { width: 250px; height: 250px; background: none; border: 0; }
+.bat-halo .bat-box { width: 250px; height: 200px; transition: transform .4s; }
+.bat-halo::after { display: none; }
+.your-turn .bat-halo .bat-box { transform: translateX(-18px); }
+.stage-mic { position: absolute; right: -2px; bottom: -40px; width: 46px; height: 130px; opacity: 0; transform: translateY(30px); transition: opacity .35s, transform .35s; overflow: visible; }
+.your-turn .stage-mic { opacity: 1; transform: none; }
+.stage-mic .ring { fill: none; stroke: #22c55e; stroke-width: 2; opacity: .55; transform-origin: 30px 30px; transform: scale(calc(1 + var(--lvl, 0) * .5)); transition: transform .08s; }
+.stage-mic .r2 { opacity: .3; transform: scale(calc(1.15 + var(--lvl, 0) * .9)); }
+.your-turn .call-name, .your-turn .call-status { opacity: .85; }
+@media (max-width: 600px) {
+  .bat-halo { width: 220px; height: 220px; }
+  .bat-halo .bat-box { width: 220px; height: 176px; }
+  .call-center { min-height: 230px; }
+}
+.your-turn .phrase-card .pc-pron, .your-turn .phrase-card .pc-actions { visibility: visible; display: none; }
+.stage-mic { right: 4px; bottom: -6px; width: 40px; height: 104px; }
+.call-name { display: none; }
+@media (max-width: 600px) {
+  .call { gap: 6px; }
+  .call-lesson .muted { display: none; }
+  .headline { min-height: 2.3em; }
+  .bat-halo { width: 200px; height: 190px; }
+  .bat-halo .bat-box { width: 200px; height: 160px; }
+  .call-center { min-height: 200px; }
+  .round.mic { width: 64px; height: 64px; }
+  .round.hang { width: 58px; height: 58px; }
+  .round { width: 50px; height: 50px; }
+}
+.bat-halo { background: radial-gradient(circle, rgba(196, 181, 253, .28), rgba(139, 92, 246, .08) 55%, transparent 70%); }
