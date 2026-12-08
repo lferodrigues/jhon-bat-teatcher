@@ -1,11 +1,13 @@
 // Voz natural do professor, gerada por API (nada de voz robótica do navegador).
 //
-// Ordem de provedores:
+// Fala inteira (body.segments): Gemini TTS do Google, uma chamada por fala do professor.
+// Trecho solto (body.text), ordem de provedores:
 //  1. ElevenLabs (ELEVENLABS_API_KEY): todos os idiomas, incluindo português, em streaming e ~100 ms de latência.
 //  2. Groq Orpheus (GROQ_TTS=on): só para trechos em inglês, quando não há ElevenLabs.
 //     A Groq hoje só tem vozes em inglês e árabe, então não serve para o português.
 // Sem nenhum dos dois para o idioma pedido, responde 501 e o navegador usa a voz local como último recurso.
 import { requireUser, sendError, onlyPost, httpError } from './_lib.js';
+import { geminiSpeech } from './_gemini.js';
 
 const LANG_CODES = { pt: 'pt', en: 'en', es: 'es', it: 'it', ko: 'ko', zh: 'zh', de: 'de', la: 'it', ru: 'ru' };
 const FALLBACK_MODEL = 'eleven_flash_v2_5';
@@ -89,7 +91,22 @@ async function viaGroq(res, { text, persona, raiva }) {
 export default async function handler(req, res) {
   try {
     onlyPost(req);
-    const { text, persona, lang = 'pt', slow = false, raiva = 0 } = req.body || {};
+    const { text, persona, lang = 'pt', slow = false, raiva = 0, segments } = req.body || {};
+    if (Array.isArray(segments)) {
+      await requireUser(req);
+      if (segments.length > 12) throw httpError(400, 'Fala longa demais.');
+      try {
+        const out = await geminiSpeech(segments, { lang, persona, slow: !!slow, raiva: Number(raiva) || 0 });
+        res.setHeader('Content-Type', out.mime);
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-TTS-Provider', `gemini:${out.model}`);
+        res.status(200).send(out.audio);
+      } catch (e) {
+        if (e.status === 429) { res.status(429).json({ error: e.message, cota: e.cota }); return; }
+        throw e;
+      }
+      return;
+    }
     const useEleven = !!process.env.ELEVENLABS_API_KEY;
     const useGroq = !useEleven && lang === 'en' && !!process.env.GROQ_API_KEY && process.env.GROQ_TTS === 'on';
     if (!useEleven && !useGroq) throw httpError(501, 'Sem voz por API para este idioma.');

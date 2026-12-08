@@ -45,6 +45,70 @@ let currentAudio = null;
 let abortCtl = null;
 let warnedAutoplay = false;
 
+// ---------- Voz do Google (Gemini TTS): uma chamada por fala inteira ----------
+const GEMINI_OFF = 'jb_gemini_off_ate';
+let geminiSemChave = false;
+const geminiMemo = new Map(); // fala -> Blob (para o "repetir" e o "devagar" não gastarem cota)
+
+/** true enquanto a voz do Google estiver disponível (sem chave ou cota esgotada = false). */
+export function geminiOn() {
+  if (geminiSemChave) return false;
+  const ate = Number(localStorage.getItem(GEMINI_OFF) || 0);
+  return !ate || Date.now() > ate;
+}
+
+function bloqueiaGemini(cota) {
+  // Cota diária volta à meia-noite do horário do Pacífico (~5h da manhã em Brasília).
+  let ate = Date.now() + 65_000;
+  if (cota === 'dia') {
+    const d = new Date(); d.setUTCHours(8, 5, 0, 0);
+    if (d.getTime() <= Date.now()) d.setUTCDate(d.getUTCDate() + 1);
+    ate = d.getTime();
+  }
+  localStorage.setItem(GEMINI_OFF, String(ate));
+}
+
+async function chaveFala(body) {
+  const data = new TextEncoder().encode(JSON.stringify(body));
+  const h = await crypto.subtle.digest('SHA-256', data);
+  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function geminiFala(segments, opts, token, signal) {
+  const body = {
+    segments: segments.map((s) => ({ idioma: s.idioma === 'alvo' ? 'alvo' : 'pt', texto: s.texto })),
+    lang: opts.langCode, persona: opts.persona, slow: !!opts.slow,
+    raiva: (opts.raiva || 0) >= 80 ? 80 : (opts.raiva || 0) >= 50 ? 50 : 0,
+  };
+  const key = await chaveFala(body).catch(() => null);
+  if (key && geminiMemo.has(key)) return geminiMemo.get(key);
+  const cacheUrl = key && `${location.origin}/__voz-google/${key}`;
+  const cache = key && self.caches ? await caches.open('jhonbat-falas-v1').catch(() => null) : null;
+  const hit = cache && await cache.match(cacheUrl).catch(() => null);
+  if (hit) { const b = await hit.blob(); geminiMemo.set(key, b); return b; }
+  const r = await fetch('/api/tts', {
+    method: 'POST', signal,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; });
+  if (!r) return null;
+  if (r.status === 501) { geminiSemChave = true; return null; }
+  if (r.status === 429) {
+    const j = await r.json().catch(() => ({}));
+    bloqueiaGemini(j.cota);
+    window.dispatchEvent(new CustomEvent('jb-gemini-cota', { detail: j }));
+    return null;
+  }
+  if (!r.ok) { console.warn('voz do Google falhou', r.status, await r.text().catch(() => '')); return null; }
+  const blob = await r.blob();
+  if (key) {
+    if (geminiMemo.size > 20) geminiMemo.delete(geminiMemo.keys().next().value);
+    geminiMemo.set(key, blob);
+    cache?.put(cacheUrl, new Response(blob, { headers: { 'Content-Type': blob.type || 'audio/mpeg' } })).catch(() => {});
+  }
+  return blob;
+}
+
 /** Quebra o texto em frases curtas: a 1ª frase chega mais rápido e respeita o limite do Groq (200). */
 export function splitText(text, max = 180) {
   const sentences = text.match(/[^.!?。！？…]+[.!?。！？…]*\s*/g) || [text];
@@ -157,6 +221,26 @@ export async function speakSegments(segments, opts) {
   const ctl = new AbortController();
   abortCtl = ctl;
   const token = opts.getToken ? await opts.getToken() : null;
+
+  // 1º: voz do Google, a fala inteira de uma vez (fluida e com a mesma entonação do começo ao fim).
+  if (token && geminiOn() && segments.some((s) => s.texto?.trim())) {
+    opts.onTalk?.(true);
+    try {
+      const blob = await geminiFala(segments, opts, token, ctl.signal);
+      if (my !== speakToken) return;
+      if (blob) {
+        opts.onEngine?.('google', opts.langCode);
+        await playBlob(blob);
+        return;
+      }
+    } catch (e) {
+      if (e?.name === 'AbortError') return;
+      console.warn('voz do Google', e);
+    } finally {
+      if (my === speakToken) opts.onTalk?.(false);
+    }
+    if (my !== speakToken) return;
+  }
 
   const chunks = [];
   for (const seg of segments) {
