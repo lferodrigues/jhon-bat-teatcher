@@ -36,31 +36,83 @@ export function pickVoice(lang, persona) {
   return best;
 }
 
-let externalTTS = null; // null = ainda não testado; false = indisponível
+// ---------- Voz por API (natural) com fallback local ----------
+const unavailable = new Set(); // idiomas sem voz por API no servidor (resposta 501)
 let currentAudio = null;
+let abortCtl = null;
+let warnedAutoplay = false;
 
-async function speakExternal(text, persona, token) {
-  if (externalTTS === false) return false;
+/** Quebra o texto em frases curtas: a 1ª frase chega mais rápido e respeita o limite do Groq (200). */
+export function splitText(text, max = 180) {
+  const sentences = text.match(/[^.!?。！？…]+[.!?。！？…]*\s*/g) || [text];
+  const out = [];
+  for (let s of sentences) {
+    s = s.trim();
+    if (!s) continue;
+    while (s.length > max) {
+      let cut = Math.max(s.lastIndexOf(',', max), s.lastIndexOf('，', max), s.lastIndexOf(' ', max));
+      if (cut < max / 3) cut = max;
+      out.push(s.slice(0, cut + 1).trim());
+      s = s.slice(cut + 1).trim();
+    }
+    if (s) out.push(s);
+  }
+  // junta frases muito curtas para não picotar a fala
+  const merged = [];
+  for (const c of out) {
+    const last = merged[merged.length - 1];
+    if (last && last.length + c.length < 90) merged[merged.length - 1] = `${last} ${c}`;
+    else merged.push(c);
+  }
+  return merged;
+}
+
+function playElement(audio) {
+  return new Promise((resolve) => {
+    currentAudio = audio;
+    audio.onended = audio.onerror = () => resolve();
+    audio.play().catch(() => {
+      if (!warnedAutoplay) {
+        warnedAutoplay = true;
+        window.dispatchEvent(new CustomEvent('jb-autoplay-blocked'));
+      }
+      resolve();
+    });
+  });
+}
+
+/** Toca MP3 enquanto ainda está chegando (MediaSource). */
+async function playStreaming(response, signal) {
+  const ms = new MediaSource();
+  const url = URL.createObjectURL(ms);
+  const audio = new Audio(url);
+  await new Promise((r) => ms.addEventListener('sourceopen', r, { once: true }));
+  const sb = ms.addSourceBuffer('audio/mpeg');
+  const reader = response.body.getReader();
+  const appended = () => new Promise((r) => sb.addEventListener('updateend', r, { once: true }));
+  let playing = null;
   try {
-    const r = await fetch('/api/tts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ text, persona }),
-    });
-    if (r.status === 501 || r.status === 404) { externalTTS = false; return false; }
-    if (!r.ok) return false;
-    externalTTS = true;
-    const url = URL.createObjectURL(await r.blob());
-    await new Promise((resolve) => {
-      currentAudio = new Audio(url);
-      currentAudio.onended = currentAudio.onerror = () => { URL.revokeObjectURL(url); resolve(); };
-      currentAudio.play().catch(resolve);
-    });
-    return true;
-  } catch {
-    return false;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done || signal.aborted) break;
+      sb.appendBuffer(value);
+      await appended();
+      if (!playing) playing = playElement(audio);
+    }
+    if (ms.readyState === 'open') ms.endOfStream();
+    if (!playing) playing = playElement(audio);
+    await playing;
+  } finally {
+    URL.revokeObjectURL(url);
   }
 }
+
+async function playBlob(blob) {
+  const url = URL.createObjectURL(blob);
+  try { await playElement(new Audio(url)); } finally { URL.revokeObjectURL(url); }
+}
+
+const canStream = () => typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported?.('audio/mpeg');
 
 function speakBrowser(text, lang, persona, rate) {
   return new Promise((resolve) => {
@@ -71,11 +123,7 @@ function speakBrowser(text, lang, persona, rate) {
     u.lang = v?.lang || lang;
     u.rate = rate;
     u.pitch = persona === 'mary' ? 1.05 : 0.95;
-    let done = false;
-    const finish = () => { if (!done) { done = true; clearInterval(keep); resolve(); } };
-    u.onend = finish; u.onerror = finish;
-    // Contorna o bug do Chrome que corta falas longas.
-    const keep = setInterval(() => { if (!speechSynthesis.speaking) finish(); else { speechSynthesis.pause(); speechSynthesis.resume(); } }, 10000);
+    u.onend = u.onerror = () => resolve();
     speechSynthesis.speak(u);
   });
 }
@@ -83,28 +131,74 @@ function speakBrowser(text, lang, persona, rate) {
 let speakToken = 0;
 export function stopSpeaking() {
   speakToken++;
+  abortCtl?.abort();
   if (window.speechSynthesis) speechSynthesis.cancel();
   if (currentAudio) { currentAudio.pause(); currentAudio = null; }
 }
 
 /**
  * Fala uma lista de trechos [{idioma: 'pt'|'alvo', texto}].
- * opts: { targetLang: 'en-US', persona, getToken, slow, onTalk(bool) }
+ * opts: { langCode: 'en', targetLang: 'en-US', persona, raiva, getToken, slow, onTalk(bool) }
+ * Pede o áudio de todas as frases em paralelo e toca em ordem; a primeira toca enquanto chega.
  */
 export async function speakSegments(segments, opts) {
   stopSpeaking();
   const my = ++speakToken;
+  const ctl = new AbortController();
+  abortCtl = ctl;
   const token = opts.getToken ? await opts.getToken() : null;
+
+  const chunks = [];
+  for (const seg of segments) {
+    const clean = seg.texto.replace(/[*_#`]/g, '');
+    const alvo = seg.idioma === 'alvo';
+    for (const text of splitText(clean)) {
+      chunks.push({ text, code: alvo ? opts.langCode : 'pt', voiceLang: alvo ? opts.targetLang : 'pt-BR', alvo });
+    }
+  }
+  // Dispara todas as requisições já (em paralelo).
+  for (const c of chunks) {
+    if (!token || unavailable.has(c.code)) continue;
+    c.req = fetch('/api/tts', {
+      method: 'POST',
+      signal: ctl.signal,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ text: c.text, persona: opts.persona, lang: c.code, slow: !!opts.slow && c.alvo, raiva: opts.raiva || 0 }),
+    }).catch(() => null);
+  }
+  // A partir da 2ª frase, já vai baixando o áudio inteiro enquanto a 1ª toca.
+  chunks.forEach((c, i) => {
+    if (i > 0 && c.req) c.blob = c.req.then((r) => (r && r.ok ? r.blob() : r)).catch(() => null);
+  });
+
   opts.onTalk?.(true);
   try {
-    for (const seg of segments) {
+    for (let i = 0; i < chunks.length; i++) {
       if (my !== speakToken) return;
-      const clean = seg.texto.replace(/[*_#`]/g, '');
-      const lang = seg.idioma === 'alvo' ? opts.targetLang : 'pt-BR';
-      const rate = seg.idioma === 'alvo' && opts.slow ? 0.72 : seg.idioma === 'alvo' ? 0.92 : 1.0;
-      const usedExternal = token && !opts.slow ? await speakExternal(clean, opts.persona, token) : false;
-      if (!usedExternal) await speakBrowser(clean, lang, opts.persona, rate);
+      const c = chunks[i];
+      let played = false;
+      if (c.req) {
+        if (i === 0) {
+          const r = await c.req;
+          if (r?.ok) {
+            const type = r.headers.get('Content-Type') || '';
+            if (type.includes('mpeg') && canStream()) await playStreaming(r, ctl.signal);
+            else await playBlob(await r.blob());
+            played = true;
+          } else if (r?.status === 501) unavailable.add(c.code);
+        } else {
+          const b = await c.blob;
+          if (b instanceof Blob) { await playBlob(b); played = true; } else if (b?.status === 501) unavailable.add(c.code);
+        }
+      }
+      if (my !== speakToken) return;
+      if (!played) {
+        const rate = c.alvo && opts.slow ? 0.72 : c.alvo ? 0.92 : 1.0;
+        await speakBrowser(c.text, c.voiceLang, opts.persona, rate);
+      }
     }
+  } catch (e) {
+    if (e?.name !== 'AbortError') console.warn('voz', e);
   } finally {
     if (my === speakToken) opts.onTalk?.(false);
   }

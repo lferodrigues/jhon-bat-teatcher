@@ -72,19 +72,26 @@ Crie uma chave em [console.groq.com/keys](https://console.groq.com/keys).
 | `FIREBASE_PROJECT_ID` | não | `john-bat` | Projeto usado para validar o login |
 | `GROQ_MODEL` | não | `llama-3.3-70b-versatile` | Modelo de conversa (ex.: `openai/gpt-oss-120b`) |
 | `GROQ_STT_MODEL` | não | `whisper-large-v3-turbo` | Modelo de transcrição (ou `whisper-large-v3`) |
-| `ELEVENLABS_API_KEY` | não | — | Liga as vozes ultra-realistas (veja abaixo) |
-| `ELEVENLABS_VOICE_JOHN` | não | `pNInz6obpgDQGcFmaJgB` | Voz masculina |
-| `ELEVENLABS_VOICE_MARY` | não | `21m00Tcm4TlvDNcAIGaX` | Voz feminina |
-| `ELEVENLABS_MODEL` | não | `eleven_multilingual_v2` | Modelo de voz multilíngue |
+| `ELEVENLABS_API_KEY` | **recomendada** | — | Vozes naturais em todos os idiomas (veja abaixo) |
+| `ELEVENLABS_VOICE_JOHN` | não | `nPczCjzI2devNBz1zQrb` | Voz masculina |
+| `ELEVENLABS_VOICE_MARY` | não | `EXAVITQu4vr4xnSDxMaL` | Voz feminina |
+| `ELEVENLABS_MODEL` | não | `eleven_v4_turbo` | Modelo de voz (ou `eleven_flash_v2_5`) |
+| `GROQ_TTS` | não | ligado | `off` desliga a voz Orpheus da Groq no inglês |
+| `GROQ_TTS_VOICE_JOHN` / `GROQ_TTS_VOICE_MARY` | não | `troy` / `hannah` | Vozes Orpheus da Groq |
 
 3. Faça o deploy. Para rodar localmente: `npm i -g vercel`, `npm install`, crie `.env.local` a partir de `.env.example` e rode `vercel dev`.
 
-## Sobre as vozes (escolhas que fiz e você pode mudar)
+## Sobre as vozes
 
-- **Padrão, sem custo:** o navegador escolhe automaticamente a voz mais natural instalada para cada idioma, dando preferência às vozes neurais ("Natural"/"Online" no Edge e Windows, "Premium"/"Enhanced"/Siri no Mac e iPhone, "Google" no Chrome) e ao gênero do professor. **O Microsoft Edge tem as vozes neurais mais realistas de graça**, então é o navegador recomendado para as aulas.
-- **Opcional, mais realista:** com `ELEVENLABS_API_KEY` configurada, as falas passam a usar o ElevenLabs (modelo multilíngue). Os IDs de voz padrão são de vozes prontas da biblioteca do ElevenLabs e são um palpite meu; troque pelos que preferir na [Voice Library](https://elevenlabs.io/voice-library). O botão "🐢 Devagar" sempre usa a voz do navegador, que permite ajustar a velocidade.
-- A Groq também tem TTS (Orpheus), mas hoje ele só cobre inglês e árabe, por isso não usei para as aulas multilíngues.
-- **Latim** não tem voz nativa em nenhum navegador; usei a voz italiana, que é a mais próxima da pronúncia eclesiástica e razoável para a clássica.
+As vozes vêm de **API**, não do navegador, para soar natural e não robótico:
+
+- **ElevenLabs (recomendado):** com `ELEVENLABS_API_KEY`, **todas** as falas, em português e nos 8 idiomas, usam o modelo `eleven_v4_turbo` (~100 ms de latência; se a conta recusar esse modelo, cai sozinho para `eleven_flash_v2_5`). A mesma voz fala português e o idioma-alvo, então o professor soa como uma pessoa só. Quando o morcego fica bravo, a voz fica mais expressiva.
+- **Groq Orpheus:** a Groq também tem voz natural, mas hoje **só em inglês e árabe**, então não serve para as explicações em português. Sem a chave do ElevenLabs, os trechos em **inglês** usam o Orpheus da Groq (voz `troy` para o John, `hannah` para a Mary), com direções de humor (`[warm]`, `[exasperated]`, `[piercing shout]`).
+- **Último recurso:** se nenhuma API cobrir o idioma, o navegador usa a melhor voz neural instalada, só para a aula não ficar muda.
+
+**Para ser rápido:** o texto é dividido em frases, todas as frases são pedidas à API ao mesmo tempo, e a primeira começa a tocar enquanto o áudio ainda está chegando (streaming). O resto já está baixado quando chega a vez dele.
+
+Os IDs de voz padrão do ElevenLabs (`nPczCjzI2devNBz1zQrb` para o John e `EXAVITQu4vr4xnSDxMaL` para a Mary) são palpites meus entre as vozes padrão da biblioteca. Teste e troque pelas que preferir na [Voice Library](https://elevenlabs.io/voice-library), usando as variáveis `ELEVENLABS_VOICE_JOHN` e `ELEVENLABS_VOICE_MARY`. O latim usa a pronúncia italiana.
 
 ## Sobre o modo Pistola 🔞
 

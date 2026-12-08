@@ -1,36 +1,105 @@
-// Voz ultra-realista OPCIONAL via ElevenLabs. Sem ELEVENLABS_API_KEY, responde 501
-// e o navegador usa as vozes neurais locais (Web Speech API).
+// Voz natural do professor, gerada por API (nada de voz robótica do navegador).
+//
+// Ordem de provedores:
+//  1. ElevenLabs (ELEVENLABS_API_KEY): todos os idiomas, incluindo português, em streaming e ~100 ms de latência.
+//  2. Groq Orpheus (GROQ_API_KEY): só para trechos em inglês, quando não há ElevenLabs.
+//     A Groq hoje só tem vozes em inglês e árabe, então não serve para o português.
+// Sem nenhum dos dois para o idioma pedido, responde 501 e o navegador usa a voz local como último recurso.
 import { requireUser, sendError, onlyPost, httpError } from './_lib.js';
+
+const LANG_CODES = { pt: 'pt', en: 'en', es: 'es', it: 'it', ko: 'ko', zh: 'zh', de: 'de', la: 'it', ru: 'ru' };
+const FALLBACK_MODEL = 'eleven_flash_v2_5';
+
+function elevenVoice(persona) {
+  return persona === 'mary'
+    ? process.env.ELEVENLABS_VOICE_MARY || 'EXAVITQu4vr4xnSDxMaL'
+    : process.env.ELEVENLABS_VOICE_JOHN || 'nPczCjzI2devNBz1zQrb';
+}
+
+async function elevenRequest(model, { text, persona, lang, slow, raiva }) {
+  const angry = raiva >= 60;
+  const body = {
+    text,
+    model_id: model,
+    voice_settings: {
+      stability: angry ? 0.3 : 0.5,
+      similarity_boost: 0.8,
+      style: angry ? 0.6 : 0.25,
+      use_speaker_boost: true,
+      speed: slow ? 0.8 : 1.0,
+    },
+  };
+  if (LANG_CODES[lang]) body.language_code = LANG_CODES[lang];
+  return fetch(
+    `https://api.elevenlabs.io/v1/text-to-speech/${elevenVoice(persona)}/stream?output_format=mp3_44100_64`,
+    {
+      method: 'POST',
+      headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+async function pipe(res, upstream, contentType, provider) {
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-TTS-Provider', provider);
+  res.status(200);
+  for await (const chunk of upstream.body) res.write(chunk);
+  res.end();
+}
+
+async function viaElevenLabs(res, p) {
+  const model = process.env.ELEVENLABS_MODEL || 'eleven_v4_turbo';
+  let r = await elevenRequest(model, p);
+  if ((r.status === 400 || r.status === 422) && model !== FALLBACK_MODEL) {
+    console.warn('elevenlabs: modelo', model, 'recusou o pedido, usando', FALLBACK_MODEL, await r.text());
+    r = await elevenRequest(FALLBACK_MODEL, p);
+  }
+  if (!r.ok) {
+    console.error('elevenlabs', r.status, await r.text());
+    throw httpError(502, 'Falha na voz.');
+  }
+  await pipe(res, r, 'audio/mpeg', 'elevenlabs');
+}
+
+async function viaGroq(res, { text, persona, raiva }) {
+  // Direções de voz do Orpheus combinando com o humor do morcego.
+  const tag = raiva >= 80 ? '[piercing shout] ' : raiva >= 45 ? '[exasperated] ' : '[warm] ';
+  const voice = persona === 'mary'
+    ? process.env.GROQ_TTS_VOICE_MARY || 'hannah'
+    : process.env.GROQ_TTS_VOICE_JOHN || 'troy';
+  const r = await fetch('https://api.groq.com/openai/v1/audio/speech', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: process.env.GROQ_TTS_MODEL || 'canopylabs/orpheus-v1-english',
+      voice,
+      input: (tag + text).slice(0, 200),
+      response_format: 'wav',
+    }),
+  });
+  if (!r.ok) {
+    console.error('groq tts', r.status, await r.text());
+    throw httpError(502, 'Falha na voz.');
+  }
+  await pipe(res, r, 'audio/wav', 'groq');
+}
 
 export default async function handler(req, res) {
   try {
     onlyPost(req);
-    const key = process.env.ELEVENLABS_API_KEY;
-    if (!key) throw httpError(501, 'TTS externo não configurado.');
+    const { text, persona, lang = 'pt', slow = false, raiva = 0 } = req.body || {};
+    const useEleven = !!process.env.ELEVENLABS_API_KEY;
+    const useGroq = !useEleven && lang === 'en' && !!process.env.GROQ_API_KEY && process.env.GROQ_TTS !== 'off';
+    if (!useEleven && !useGroq) throw httpError(501, 'Sem voz por API para este idioma.');
     await requireUser(req);
-    const { text, persona } = req.body || {};
-    if (!text || typeof text !== 'string' || text.length > 1200) throw httpError(400, 'Texto inválido.');
-    const voice = persona === 'mary'
-      ? process.env.ELEVENLABS_VOICE_MARY || '21m00Tcm4TlvDNcAIGaX'
-      : process.env.ELEVENLABS_VOICE_JOHN || 'pNInz6obpgDQGcFmaJgB';
-    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice}?output_format=mp3_44100_128`, {
-      method: 'POST',
-      headers: { 'xi-api-key': key, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
-      body: JSON.stringify({
-        text,
-        model_id: process.env.ELEVENLABS_MODEL || 'eleven_multilingual_v2',
-        voice_settings: { stability: 0.45, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true },
-      }),
-    });
-    if (!r.ok) {
-      console.error('elevenlabs', r.status, await r.text());
-      throw httpError(502, 'Falha na voz externa.');
-    }
-    const audio = Buffer.from(await r.arrayBuffer());
-    res.setHeader('Content-Type', 'audio/mpeg');
-    res.setHeader('Cache-Control', 'no-store');
-    res.status(200).send(audio);
+    if (!text || typeof text !== 'string' || text.length > 600) throw httpError(400, 'Texto inválido.');
+    const p = { text, persona, lang, slow: !!slow, raiva: Number(raiva) || 0 };
+    if (useEleven) await viaElevenLabs(res, p);
+    else await viaGroq(res, p);
   } catch (err) {
+    if (res.headersSent) { res.end(); return; }
     sendError(res, err);
   }
 }

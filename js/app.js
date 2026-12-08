@@ -170,6 +170,8 @@ async function speak(falas, slow = false) {
   if (state.muted) return;
   await speakSegments(falas, {
     targetLang: LANGUAGES[state.lang].voz,
+    langCode: state.lang,
+    raiva: prog(state.lang).raiva || 0,
     persona: state.profile.persona,
     slow,
     getToken: () => state.user.getIdToken(),
@@ -389,6 +391,11 @@ $('#btn-next').addEventListener('click', () => {
   $('#log').innerHTML = '';
   updateHeader();
   send('__INICIAR__');
+});
+
+window.addEventListener('jb-autoplay-blocked', () => {
+  const b = addBubble('system', '🔇 O navegador bloqueou o som. <button class="btn small" type="button">🔊 Ouvir o professor</button>');
+  b.querySelector('button').addEventListener('click', () => { b.remove(); speak(state.lastSegments); });
 });
 
 // ---------- Início ----------
