@@ -455,3 +455,11 @@ body.speaking .bat-halo::after { border-color: rgba(255, 209, 102, .6); animatio
   .round { width: 50px; height: 50px; }
 }
 .bat-halo { background: radial-gradient(circle, rgba(196, 181, 253, .28), rgba(139, 92, 246, .08) 55%, transparent 70%); }
+
+/* Bandeiras em imagem */
+.flag-img { display: inline-block; width: 1.4em; height: auto; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 4px; vertical-align: -0.2em; box-shadow: 0 0 0 1px rgba(0, 0, 0, .25), 0 2px 6px rgba(0, 0, 0, .25); }
+.lang-pick .f .flag-img { width: 44px; margin: 0 auto 6px; display: block; }
+.flag .f .flag-img, .lang-card .f .flag-img { width: 52px; display: block; }
+.flag .f .flag-img { margin: 0 auto 8px; }
+.flag-tag .flag-img { width: 1.3em; vertical-align: -0.18em; margin-right: 2px; }
+.lesson-title .flag-img { width: 1.25em; }

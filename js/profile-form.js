@@ -1,6 +1,6 @@
 // Campos de perfil reutilizados no cadastro e nas configurações.
 import { createBat } from './bat.js';
-import { HUMORES, LANGUAGES, idade } from './curriculum.js';
+import { HUMORES, LANGUAGES, idade, flagImg } from './curriculum.js';
 
 export function mountProfileFields(container, initial = {}) {
   container.innerHTML = `
@@ -13,7 +13,7 @@ export function mountProfileFields(container, initial = {}) {
     <label>Quais idiomas você quer aprender? <small>(escolha 1 ou 2)</small></label>
     <div class="lang-pick">
       ${Object.entries(LANGUAGES).map(([c, l]) => `
-        <label class="opt"><input type="checkbox" name="pf-lang" value="${c}" /><span class="opt-body"><span class="f">${l.bandeira}</span>${l.nome}</span></label>`).join('')}
+        <label class="opt"><input type="checkbox" name="pf-lang" value="${c}" /><span class="opt-body"><span class="f">${flagImg(c)}</span>${l.nome}</span></label>`).join('')}
     </div>
     <label>Quem vai ser o seu professor?</label>
     <div class="persona-pick">
