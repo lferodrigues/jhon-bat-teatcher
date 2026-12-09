@@ -4,7 +4,7 @@ import {
 } from './firebase.js';
 import { LANGUAGES, LEVELS, HUMORES, levelIndex, idade, flagImg } from './curriculum.js';
 import { createBat, followCursor, moodFromAnger, setStorm } from './bat.js';
-import { speakSegments, stopSpeaking, Recorder, blobToBase64, splitText, SpeechListener, geminiOn, preGemini, geminiMotivo } from './voice.js';
+import { speakSegments, stopSpeaking, Recorder, blobToBase64, splitText, SpeechListener, geminiOn, geminiMotivo } from './voice.js';
 import { status as voiceStatus, prefetch as prefetchVoice } from './piper-voice.js';
 import { mountProfileFields } from './profile-form.js';
 
@@ -552,23 +552,10 @@ function voiceOpts(slow) {
   };
 }
 
-const pausaFala = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/**
- * Voz do Google em duas partes: a 1ª fala (curtinha) sai sozinha para o professor começar logo,
- * e o resto vem num 2º pedido que já foi feito enquanto a 1ª toca.
- */
+/** Fala inteira num pedido só de voz na nuvem (economiza a cota do Google e os caracteres da Azure). */
 async function speakAll(falas, slow) {
-  const o = voiceOpts(slow);
-  if (!geminiOn() || falas.length < 2) { await speakSegments(falas, o); return; }
-  const id = call.speechId;
-  const [primeira, ...resto] = falas;
-  preGemini(resto, o);
-  await speakSegments([primeira], o);
-  if (id !== call.speechId) return;
-  await pausaFala(primeira.idioma !== resto[0].idioma ? 450 : 250);
-  if (id !== call.speechId) return;
-  await speakSegments(resto, o);
+  await speakSegments(falas, voiceOpts(slow));
 }
 
 /** Morcego "pensando" na hora em que o aluno termina de falar, até a voz sair. */
@@ -749,26 +736,13 @@ function liveSpeaker() {
         setMicState('wait');
         setStatus(`${teacherName()} está falando...`);
       }
-      // Voz do Google: a 1ª fala já vai sozinha (o professor começa logo); o resto vai junto num 2º pedido.
-      if (google) {
-        if (spoken.length === 1) chain = chain.then(() => (id === call.speechId ? speakSegments([f], voiceOpts(false)) : null)).catch(() => {});
-        else buffered.push(f);
-        return;
-      }
+      // Voz na nuvem: junta a fala inteira e pede o áudio uma vez só (gasta metade da cota).
+      if (google) { buffered.push(f); return; }
       chain = chain.then(() => (id === call.speechId ? speakAll([f], false) : null)).catch(() => {});
     },
     count: () => spoken.length,
     async finish() {
-      if (buffered.length && !state.muted && id === call.speechId) {
-        const resto = buffered.splice(0);
-        const o = voiceOpts(false);
-        preGemini(resto, o); // pede o áudio já, enquanto a 1ª fala ainda toca
-        const troca = spoken[0].idioma !== resto[0].idioma;
-        chain = chain
-          .then(() => (id === call.speechId ? pausaFala(troca ? 450 : 250) : null))
-          .then(() => (id === call.speechId ? speakSegments(resto, o) : null))
-          .catch(() => {});
-      }
+      if (buffered.length && !state.muted && id === call.speechId) chain = chain.then(() => (id === call.speechId ? speakAll(buffered.splice(0), false) : null)).catch(() => {});
       await chain;
       afterSpeech(id);
     },
