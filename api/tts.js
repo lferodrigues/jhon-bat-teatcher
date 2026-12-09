@@ -12,6 +12,7 @@ import { azureSpeech, azureKey } from './_azure.js';
 
 const LANG_CODES = { pt: 'pt', en: 'en', es: 'es', it: 'it', ko: 'ko', zh: 'zh', de: 'de', la: 'it', ru: 'ru' };
 const FALLBACK_MODEL = 'eleven_flash_v2_5';
+let geminiPausaAte = 0; // memória da instância quente da função
 
 function elevenVoice(persona) {
   return persona === 'mary'
@@ -98,13 +99,15 @@ export default async function handler(req, res) {
       if (segments.length > 12) throw httpError(400, 'Fala longa demais.');
       // Cadeia de vozes na nuvem: Google (Gemini) -> Microsoft (Azure). Se as duas falharem, o navegador usa a voz reserva local.
       const o = { lang, persona, slow: !!slow, raiva: Number(raiva) || 0 };
-      const semGemini = !!req.body.semGemini;
+      // Google sempre primeiro. Se ele acabou de falhar (cota), esta instância pula direto para a Azure por 60 s
+      // e depois tenta o Google de novo; o app não decide mais isso.
+      const semGemini = Date.now() < geminiPausaAte;
       if (!geminiKey() && !azureKey()) throw httpError(501, 'Nenhuma voz na nuvem configurada.');
       let out = null;
       let gErr = null;
       let aErr = null;
       if (geminiKey() && !semGemini) {
-        try { out = await geminiSpeech(segments, o); } catch (e) { gErr = e; }
+        try { out = await geminiSpeech(segments, o); } catch (e) { gErr = e; if (e.status === 429 && azureKey()) geminiPausaAte = Date.now() + 60_000; }
       }
       if (!out && azureKey()) {
         try { out = await azureSpeech(segments, o); } catch (e) { aErr = e; }
