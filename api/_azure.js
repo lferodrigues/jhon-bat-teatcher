@@ -56,6 +56,22 @@ export function montaSsml(segments, { lang, persona, slow, raiva }) {
   return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="pt-BR">${corpo}</speak>`;
 }
 
+/** Confere a chave e a região sem gastar caracteres (pede só um token de acesso). */
+export async function azureTeste() {
+  const key = azureKey();
+  if (!key) return 'não configurado: crie AZURE_SPEECH_KEY e AZURE_SPEECH_REGION na Vercel e faça Redeploy';
+  try {
+    const r = await fetch(`https://${azureRegion()}.api.cognitive.microsoft.com/sts/v1.0/issueToken`, {
+      method: 'POST', headers: { 'Ocp-Apim-Subscription-Key': key, 'Content-Length': '0' },
+    });
+    if (r.ok) return `ok, chave aceita pela Microsoft (região ${azureRegion()})`;
+    if (r.status === 401 || r.status === 403) return `RECUSADA (${r.status}): a chave não vale para a região "${azureRegion()}". Confira se AZURE_SPEECH_REGION é a mesma região do recurso (ex.: brazilsouth, eastus) e se copiou a Chave 1 inteira`;
+    return `erro ${r.status} da Microsoft na região "${azureRegion()}"`;
+  } catch (e) {
+    return `não conectou na região "${azureRegion()}" (${e.message}): a região está escrita certo?`;
+  }
+}
+
 /** Devolve { audio: Buffer, mime, model } ou lança httpError (429 com .cota quando estourar). */
 export async function azureSpeech(segments, opts) {
   const key = azureKey();

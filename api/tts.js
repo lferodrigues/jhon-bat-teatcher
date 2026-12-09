@@ -113,7 +113,7 @@ export default async function handler(req, res) {
         const e = gErr || aErr;
         const cota = gErr?.cota || (semGemini ? 'pulado' : null) || aErr?.cota;
         if (cota || e?.status === 429) {
-          res.status(429).json({ error: [gErr?.message, aErr?.message].filter(Boolean).join(' / ') || 'Vozes da nuvem indisponíveis.', cota: gErr?.cota || (semGemini ? 'pulado' : 'minuto'), azure: azureKey() ? 'falhou' : 'sem' });
+          res.status(429).json({ error: [gErr?.message, aErr?.message].filter(Boolean).join(' / ') || 'Vozes da nuvem indisponíveis.', cota: gErr?.cota || (semGemini ? 'pulado' : 'minuto'), azure: azureKey() ? 'falhou' : 'sem', azureErro: aErr?.message || '' });
           return;
         }
         throw e || httpError(502, 'Vozes da nuvem indisponíveis.');

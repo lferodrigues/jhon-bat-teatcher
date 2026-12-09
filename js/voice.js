@@ -78,9 +78,10 @@ export function geminiMotivo() {
   if (ate && Date.now() < ate) {
     const tipo = localStorage.getItem(GEMINI_OFF + '_tipo') || 'minuto';
     const hora = new Date(ate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-    return tipo === 'dia'
-      ? { tipo: 'cota-dia', texto: `a cota grátis de hoje acabou, volta às ${hora}` }
-      : { tipo: 'cota-minuto', texto: `muitas falas seguidas, volta às ${hora}` };
+    const az = localStorage.getItem(NUVEM_OFF + '_azure') || '';
+    const ms = az === 'sem' ? 'Microsoft não configurada no servidor' : az ? `Microsoft: ${az}` : '';
+    const g = tipo === 'dia' ? `Google: cota grátis de hoje acabou` : `Google: muitas falas seguidas`;
+    return { tipo: tipo === 'dia' ? 'cota-dia' : 'cota-minuto', texto: `${g}${ms ? '; ' + ms : ''}. Tenta de novo às ${hora}` };
   }
   return geminiErro ? { tipo: 'erro', texto: geminiErro } : null;
 }
@@ -144,6 +145,7 @@ async function geminiBusca(body, key, token, signal) {
     const ateGoogle = Number(localStorage.getItem(GEMINI_OFF) || 0);
     localStorage.setItem(NUVEM_OFF, String(j.azure === 'falhou' ? Date.now() + 65_000 : Math.max(ateGoogle, Date.now() + 65_000)));
     localStorage.setItem(GEMINI_OFF + '_tipo', j.azure === 'falhou' ? 'minuto' : (j.cota === 'dia' || localStorage.getItem(GEMINI_OFF + '_tipo') === 'dia' ? 'dia' : 'minuto'));
+    localStorage.setItem(NUVEM_OFF + '_azure', j.azure === 'sem' ? 'sem' : (j.azureErro || 'falhou'));
     window.dispatchEvent(new CustomEvent('jb-gemini-cota', { detail: j }));
     return null;
   }
