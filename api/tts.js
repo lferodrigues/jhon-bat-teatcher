@@ -9,7 +9,7 @@
 import { requireUser, sendError, onlyPost, httpError } from './_lib.js';
 import { geminiSpeech, geminiKey } from './_gemini.js';
 import { azureSpeech, azureKey } from './_azure.js';
-import { liveSpeech, liveLigada } from './_live.js';
+import { liveSpeech, liveStream, liveLigada } from './_live.js';
 import { conta } from './_admin.js';
 
 const LANG_CODES = { pt: 'pt', en: 'en', es: 'es', it: 'it', ko: 'ko', zh: 'zh', de: 'de', la: 'it', ru: 'ru' };
@@ -96,7 +96,7 @@ async function viaGroq(res, { text, persona, raiva }) {
 export default async function handler(req, res) {
   try {
     onlyPost(req);
-    const { text, persona, lang = 'pt', slow = false, raiva = 0, segments } = req.body || {};
+    const { text, persona, lang = 'pt', slow = false, raiva = 0, segments, stream = false } = req.body || {};
     if (Array.isArray(segments)) {
       await requireUser(req);
       if (segments.length > 12) throw httpError(400, 'Fala longa demais.');
@@ -112,8 +112,20 @@ export default async function handler(req, res) {
       let lErr = null;
       // 1º: API Live do Gemini (áudio nativo, sem limite de pedidos por minuto no grátis).
       const tentaLive = liveLigada() && Date.now() >= livePausaAte;
+      const chars = segments.reduce((n, s) => n + String(s?.texto || '').length, 0);
       if (tentaLive) {
-        try { out = await liveSpeech(segments, o); out.live = true; } catch (e) { lErr = e; livePausaAte = Date.now() + (e.status === 429 ? 60_000 : 15_000); }
+        try {
+          if (stream) {
+            // Toca enquanto gera: o navegador recebe o áudio aos pedaços.
+            const r = await liveStream(segments, o, res);
+            await conta('gemini_live', { pedidos: 1, chars, tokens: r.tokens || 0 });
+            return;
+          }
+          out = await liveSpeech(segments, o); out.live = true;
+        } catch (e) {
+          if (res.headersSent) { res.end(); return; }
+          lErr = e; livePausaAte = Date.now() + (e.status === 429 ? 60_000 : 15_000);
+        }
       }
       if (!out && geminiKey() && !semGemini) {
         try { out = await geminiSpeech(segments, o); } catch (e) { gErr = e; if (e.status === 429 && azureKey()) geminiPausaAte = Date.now() + 60_000; }
@@ -121,7 +133,6 @@ export default async function handler(req, res) {
       if (!out && azureKey()) {
         try { out = await azureSpeech(segments, o); } catch (e) { aErr = e; }
       }
-      const chars = segments.reduce((n, s) => n + String(s?.texto || '').length, 0);
       const contagem = Promise.all([
         tentaLive ? conta('gemini_live', out?.live ? { pedidos: 1, chars, tokens: out.tokens || 0 } : { falhas: 1, cota_estourada: lErr?.status === 429 ? 1 : 0 }) : null,
         !out?.live && !semGemini && geminiKey() ? conta('gemini', out && out.model !== 'azure' ? { pedidos: 1, chars } : { falhas: 1, cota_estourada: gErr?.status === 429 ? 1 : 0 }) : null,

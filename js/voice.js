@@ -42,6 +42,63 @@ export function pickVoice(lang, persona) {
 // ---------- Voz por API (natural) com fallback local ----------
 const unavailable = new Set(); // idiomas sem voz por API no servidor (resposta 501)
 let currentAudio = null;
+let currentPcm = null; // fala do Google chegando aos pedaços (Web Audio)
+let audioCtx = null;
+
+/** Toca PCM 16 bits mono enquanto ele ainda chega do servidor. */
+function pcmPlayer(rate, onComeco) {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!audioCtx || audioCtx.state === 'closed') audioCtx = new Ctx();
+  const ctx = audioCtx;
+  ctx.resume?.().catch(() => {});
+  let t = 0;
+  let resto = null;
+  const fontes = new Set();
+  let parado = false;
+  let comecou = false;
+  return {
+    push(u8) {
+      if (parado || !u8?.length) return;
+      if (resto) { const j = new Uint8Array(resto.length + u8.length); j.set(resto); j.set(u8, resto.length); u8 = j; resto = null; }
+      if (u8.length % 2) { resto = u8.slice(-1); u8 = u8.slice(0, -1); }
+      const n = u8.length / 2;
+      if (!n) return;
+      const dv = new DataView(u8.buffer, u8.byteOffset, u8.length);
+      const buf = ctx.createBuffer(1, n, rate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) ch[i] = dv.getInt16(i * 2, true) / 32768;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      // pequena folga no começo e quando a rede atrasa, para não picotar
+      if (t < ctx.currentTime + 0.03) t = ctx.currentTime + (comecou ? 0.08 : 0.15);
+      src.start(t);
+      t += buf.duration;
+      fontes.add(src);
+      src.onended = () => fontes.delete(src);
+      if (!comecou) { comecou = true; onComeco?.(); }
+    },
+    fim() {
+      return new Promise((r) => {
+        const espera = () => (parado || ctx.currentTime >= t - 0.02 ? r() : setTimeout(espera, 50));
+        espera();
+      });
+    },
+    parar() { parado = true; for (const f of fontes) { try { f.stop(); } catch { /* já parou */ } } fontes.clear(); },
+  };
+}
+
+function wavDePcm(partes, rate) {
+  const len = partes.reduce((n, p) => n + p.length, 0) & ~1;
+  const h = new DataView(new ArrayBuffer(44));
+  const w = (o, txt) => [...txt].forEach((c, i) => h.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); h.setUint32(4, 36 + len, true); w(8, 'WAVE'); w(12, 'fmt ');
+  h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
+  h.setUint32(24, rate, true); h.setUint32(28, rate * 2, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true);
+  w(36, 'data'); h.setUint32(40, len, true);
+  return new Blob([h.buffer, ...partes], { type: 'audio/wav' });
+}
 let abortCtl = null;
 let warnedAutoplay = false;
 
@@ -100,7 +157,7 @@ async function chaveFala(body) {
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function geminiFala(segments, opts, token, signal) {
+async function geminiFala(segments, opts, token, signal, aoVivo = null) {
   const body = {
     segments: segments.map((s) => ({ idioma: s.idioma === 'alvo' ? 'alvo' : 'pt', texto: s.texto })),
     lang: opts.langCode, persona: opts.persona, slow: !!opts.slow,
@@ -109,7 +166,7 @@ async function geminiFala(segments, opts, token, signal) {
   const key = await chaveFala(body).catch(() => null);
   if (key && geminiMemo.has(key)) { const b = geminiMemo.get(key); ultimoProvedor = b.prov || 'google'; return b; }
   if (key && geminiVoando.has(key)) return geminiVoando.get(key);
-  const pr = geminiBusca(body, key, token, signal);
+  const pr = geminiBusca(body, key, token, signal, aoVivo);
   if (!key) return pr;
   geminiVoando.set(key, pr);
   try { return await pr; } finally { geminiVoando.delete(key); }
@@ -121,7 +178,7 @@ export function preGemini(segments, opts) {
   Promise.resolve(opts.getToken()).then((t) => t && geminiFala(segments, opts, t)).catch(() => {});
 }
 
-async function geminiBusca(body, key, token, signal) {
+async function geminiBusca(body, key, token, signal, aoVivo = null) {
   const cacheUrl = key && `${location.origin}/__voz-google/${key}`;
   const cache = key && self.caches ? await caches.open('jhonbat-falas-v1').catch(() => null) : null;
   const hit = cache && await cache.match(cacheUrl).catch(() => null);
@@ -129,7 +186,7 @@ async function geminiBusca(body, key, token, signal) {
   const r = await fetch('/api/tts', {
     method: 'POST', signal: key ? undefined : signal, // pedido compartilhado: não cancela no meio (o áudio fica no cache)
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify(body),
+    body: JSON.stringify(aoVivo ? { ...body, stream: true } : body),
   }).catch((e) => { if (e?.name === 'AbortError') throw e; return null; });
   if (!r) { geminiErro = 'sem conexão com o servidor'; return null; }
   if (r.status === 501) { geminiSemChave = true; return null; }
@@ -161,7 +218,26 @@ async function geminiBusca(body, key, token, signal) {
     window.dispatchEvent(new CustomEvent('jb-voz-troca', { detail: { cota: gFalhou } }));
   }
   if (!gFalhou && ultimoProvedor === 'google') avisouTroca = false;
-  const blob = await r.blob();
+  const tipo = r.headers.get('Content-Type') || '';
+  let blob;
+  if (tipo.startsWith('audio/pcm') && r.body) {
+    // Google Live: toca já no 1º pedaço (se quem pediu vai tocar) e guarda tudo como WAV para repetir/devagar.
+    const rate = Number(/rate=(\d+)/.exec(tipo)?.[1] || 24000);
+    const player = aoVivo ? pcmPlayer(rate, aoVivo.comeco) : null;
+    if (player) { currentPcm = player; aoVivo.player = player; }
+    const partes = [];
+    const reader = r.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      partes.push(value);
+      player?.push(value);
+    }
+    blob = wavDePcm(partes, rate);
+    if (player) blob.tocado = true;
+  } else {
+    blob = await r.blob();
+  }
   blob.prov = ultimoProvedor;
   if (key) {
     if (geminiMemo.size > 20) geminiMemo.delete(geminiMemo.keys().next().value);
@@ -270,6 +346,7 @@ export function stopSpeaking() {
   abortCtl?.abort();
   if (window.speechSynthesis) speechSynthesis.cancel();
   if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+  if (currentPcm) { currentPcm.parar(); currentPcm = null; }
 }
 
 /**
@@ -288,9 +365,16 @@ export async function speakSegments(segments, opts) {
   if (token && geminiOn() && segments.some((s) => s.texto?.trim())) {
     try {
       // "Devagar" reaproveita o mesmo áudio da fala normal tocado mais lento: nenhum pedido a mais.
-      const blob = await geminiFala(segments, { ...opts, slow: false }, token, ctl.signal);
-      if (my !== speakToken) return;
+      // Fala normal pede em streaming: o Google Live começa a tocar no 1º pedaço que chega.
+      const aoVivo = opts.slow ? null : { comeco: () => { if (my === speakToken) { opts.onEngine?.(ultimoProvedor, opts.langCode); opts.onTalk?.(true); } } };
+      const blob = await geminiFala(segments, { ...opts, slow: false }, token, ctl.signal, aoVivo);
+      if (my !== speakToken) { aoVivo?.player?.parar(); return; }
       if (blob) {
+        if (aoVivo?.player && blob.tocado) {
+          await aoVivo.player.fim(); // já está tocando: só espera acabar
+          if (currentPcm === aoVivo.player) currentPcm = null;
+          return;
+        }
         opts.onEngine?.(ultimoProvedor, opts.langCode);
         opts.onTalk?.(true); // a boca só mexe quando o som sai de verdade
         await playBlob(blob, opts.slow ? 0.72 : 1);
