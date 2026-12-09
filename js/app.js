@@ -452,7 +452,41 @@ $('#call-humor').addEventListener('change', async (e) => {
 });
 
 // Depois que o professor fala, o microfone abre sozinho (como numa chamada).
+// A IA (Groq) falhou: em vez da mensagem de erro, botão de recarregar e recarga automática.
+function recarregaEm(seg) {
+  if ($('#recarrega')) return;
+  const box = document.createElement('div');
+  box.id = 'recarrega';
+  box.className = 'recarrega';
+  box.innerHTML = `<div class="recarrega-card"><div class="recarrega-bat">🦇</div>
+    <p>O morcego se enrolou. Vou recarregar a página.</p>
+    <button type="button" class="btn primary">Recarregar agora</button>
+    <small>Recarregando em <b>${seg}</b> s...</small></div>`;
+  document.body.appendChild(box);
+  const vai = () => location.reload();
+  box.querySelector('button').addEventListener('click', vai);
+  const b = box.querySelector('b');
+  let n = seg;
+  const t = setInterval(() => { n--; b.textContent = String(Math.max(0, n)); if (n <= 0) { clearInterval(t); vai(); } }, 1000);
+}
+
+// O que mostrar na tela quando a voz começar (ou na hora, se não houver voz).
+let paraMostrar = [];
+let mostrarTimer = null;
+function mostraAgora() {
+  clearTimeout(mostrarTimer);
+  const fns = paraMostrar; paraMostrar = [];
+  for (const fn of fns) { try { fn(); } catch (e) { console.warn(e); } }
+}
+function quandoFalar(fn) {
+  paraMostrar.push(fn);
+  if (state.muted || document.body.classList.contains('speaking')) return mostraAgora();
+  clearTimeout(mostrarTimer);
+  mostrarTimer = setTimeout(mostraAgora, 15000); // segurança: nunca fica sem mostrar
+}
+
 function afterSpeech(id) {
+  mostraAgora();
   if (id === call.speechId) pensando(false);
   if (id !== call.speechId || !call.timer || state.busy) return;
   if (call.auto && !state.muted && Recorder.supported()) startListening(true);
@@ -555,7 +589,7 @@ function voiceOpts(slow) {
     slow,
     getToken: () => state.user.getIdToken(),
     onTalk: (on) => {
-      if (on) { pensando(false); aoVivo(''); }
+      if (on) { pensando(false); aoVivo(''); mostraAgora(); }
       if (on && call.t0) { console.info('Jhon Bat: começou a falar em', Math.round(performance.now() - call.t0), 'ms'); call.t0 = 0; }
       classBat?.talk(on); document.body.classList.toggle('speaking', on);
     },
@@ -679,7 +713,7 @@ function comecaTeste(p) {
 }
 
 // Lê a resposta do /api/chat (streaming SSE ou JSON) e avisa cada fala completa assim que ela chega.
-async function readChat(r, onFala) {
+async function readChat(r, onFala, onFalasFim) {
   const type = r.headers.get('Content-Type') || '';
   if (!type.includes('event-stream')) {
     const data = await r.json().catch(() => ({}));
@@ -691,6 +725,7 @@ async function readChat(r, onFala) {
   let buf = '';
   let text = '';
   let found = 0;
+  let fechou = false;
   let final = null;
   const scan = () => {
     const i = text.indexOf('"falas"');
@@ -704,6 +739,8 @@ async function readChat(r, onFala) {
       const f = falas[found++];
       onFala({ idioma: f.idioma === 'alvo' ? 'alvo' : 'pt', texto: f.texto.trim() });
     }
+    // Lista de falas fechada: já dá para pedir a voz sem esperar o resto da resposta (correção, notas...).
+    if (!fechou && /^"falas"\s*:\s*\[(?:\s*\{[^{}]*\}\s*,?)*\s*\]/.test(text.slice(i))) { fechou = true; onFalasFim?.(); }
   };
   for (;;) {
     const { done, value } = await reader.read();
@@ -756,6 +793,15 @@ function liveSpeaker() {
       chain = chain.then(() => (id === call.speechId ? speakAll([f], false) : null)).catch(() => {});
     },
     count: () => spoken.length,
+    /** Todas as falas chegaram: pede a voz já (explicação primeiro, frase no idioma por último, como o servidor faz). */
+    cedo() {
+      if (!buffered.length || state.muted || id !== call.speechId) return;
+      const pt = buffered.filter((f) => f.idioma !== 'alvo');
+      const alvo = buffered.filter((f) => f.idioma === 'alvo');
+      const ordem = alvo.length ? [...buffered.filter((f) => f !== alvo[alvo.length - 1]), alvo[alvo.length - 1]] : pt;
+      buffered.length = 0;
+      chain = chain.then(() => (id === call.speechId ? speakAll(ordem, false) : null)).catch(() => {});
+    },
     async finish(finais) {
       // Ordem final do servidor (explicação primeiro, frase por último).
       if (finais?.length && buffered.length) buffered.splice(0, buffered.length, ...finais);
@@ -784,6 +830,7 @@ async function send(message) {
   const entrevista = state.mode === 'entrevista';
   let nextMessage = null;
   let live = null;
+  let naIA = true; // erro enquanto fala com a IA (Groq): recarrega a página
   try {
     const token = await state.user.getIdToken();
     const r = await fetch('/api/chat', {
@@ -812,13 +859,17 @@ async function send(message) {
     });
     // Resposta em streaming: o professor já começa a falar a 1ª frase enquanto o resto chega.
     live = liveSpeaker();
-    const data = await readChat(r, (fala) => { typing.remove(); live.push(fala); });
+    const data = await readChat(r, (fala) => { typing.remove(); live.push(fala); }, () => live.cedo());
     typing.remove();
+    naIA = false;
     for (const f of data.falas.slice(live.count())) live.push(f);
-    renderBot(data);
-    if (!entrevista) headlineFor(data);
-    const alvoEl = $('#pc-alvo');
-    if (alvoEl.classList.contains('karaoke')) { alvoEl.classList.remove('karaoke'); alvoEl.textContent = alvoEl.dataset.text || ''; }
+    // Texto, cartão e letreiro aparecem junto com a voz, não antes.
+    quandoFalar(() => {
+      renderBot(data);
+      if (!entrevista) headlineFor(data);
+      const alvoEl = $('#pc-alvo');
+      if (alvoEl.classList.contains('karaoke')) { alvoEl.classList.remove('karaoke'); alvoEl.textContent = alvoEl.dataset.text || ''; }
+    });
 
     if (entrevista) {
       if (!isSystem) state.interviewHist.push({ role: 'user', content: message });
@@ -892,6 +943,12 @@ async function send(message) {
   } catch (err) {
     typing.remove();
     pensando(false);
+    if (naIA) {
+      console.warn('IA falhou:', err);
+      stopSpeaking();
+      setMicState('closed');
+      return recarregaEm(5);
+    }
     addBubble('system', '⚠️ ' + esc(err.message || 'Erro inesperado.'));
     setStatus('⚠️ ' + (err.message || 'Erro inesperado.'));
     setMicState('closed');
