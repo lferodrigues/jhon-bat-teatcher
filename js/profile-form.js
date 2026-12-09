@@ -28,8 +28,8 @@ export function mountProfileFields(container, initial = {}) {
     <p class="muted" id="pf-humor-hint" style="font-size:.85rem;margin:8px 0 0"></p>
     <label>Quanto tempo de aula por dia?</label>
     <div class="limite-pick">
-      ${[30, 45, 60].map((m) => `
-        <label class="opt"><input type="radio" name="pf-limite" value="${m}" /><span class="opt-body"><strong>${m === 60 ? '1 hora' : `${m} min`}</strong><br><small class="muted">${{ 30: 'leve', 45: 'equilibrado', 60: 'intensivo' }[m]}</small></span></label>`).join('')}
+      ${[15, 30].map((m) => `
+        <label class="opt"><input type="radio" name="pf-limite" value="${m}" /><span class="opt-body"><strong>${m} min</strong><br><small class="muted">${{ 15: 'rapidinho', 30: 'completo' }[m]}</small></span></label>`).join('')}
     </div>
     <p class="muted" style="font-size:.85rem;margin:8px 0 0">Quando o tempo do dia acaba, a aula pausa e volta amanhã. Dá para mudar depois no perfil.</p>`;
 
@@ -50,7 +50,7 @@ export function mountProfileFields(container, initial = {}) {
   const persona = initial.persona || 'john';
   container.querySelector(`input[name=pf-persona][value=${persona}]`).checked = true;
   container.querySelector(`input[name=pf-humor][value="${initial.humor || 2}"]`).checked = true;
-  const lim = [30, 45, 60].includes(Number(initial.limiteMin)) ? Number(initial.limiteMin) : (initial.nome ? 60 : 30);
+  const lim = Number(initial.limiteMin) === 15 ? 15 : 30;
   container.querySelector(`input[name=pf-limite][value="${lim}"]`).checked = true;
 
   const hints = {

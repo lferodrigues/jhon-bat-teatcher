@@ -507,7 +507,7 @@ body.speaking .bat-halo::after { border-color: rgba(255, 209, 102, .6); animatio
 .pm-item { text-align: left; background: none; border: 0; color: var(--text); padding: 10px; border-radius: 10px; font: 600 .95rem inherit; cursor: pointer; }
 .pm-item:hover { background: rgba(255,255,255,.07); }
 .pm-item.danger { color: #ff8a8a; }
-.limite-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.limite-pick { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 .limite-pick .opt-body { text-align: center; }
 .uso-card { display: flex; align-items: center; gap: 14px; margin: 0 0 18px; padding: 14px 18px; }
 .uso-card .progress { flex: 1; }

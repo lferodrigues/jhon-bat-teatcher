@@ -77,12 +77,12 @@ function percent(p) {
 
 // ---------- Tempo de aula por dia ----------
 const uso = { seg: 0, dia: hojeKey(), salvo: 0 };
-const limiteSeg = () => ([30, 45, 60].includes(Number(state.profile?.limiteMin)) ? Number(state.profile.limiteMin) : 60) * 60;
+const limiteSeg = () => (Number(state.profile?.limiteMin) === 15 ? 15 : 30) * 60; // planos: 15 ou 30 min por dia
 function virouDia() {
   if (uso.dia !== hojeKey()) { uso.dia = hojeKey(); uso.seg = 0; uso.salvo = 0; }
 }
 const minTxt = (seg) => `${Math.floor(seg / 60)} min`;
-function limiteTxt() { const m = limiteSeg() / 60; return m === 60 ? '1 hora' : `${m} min`; }
+function limiteTxt() { return `${limiteSeg() / 60} min`; }
 function renderUso() {
   virouDia();
   const pct = Math.min(100, Math.round((uso.seg / limiteSeg()) * 100));

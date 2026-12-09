@@ -53,6 +53,9 @@
         },
         "limiteMin": {
           ".validate": "newData.isNumber() && (newData.val() === 30 || newData.val() === 45 || newData.val() === 60)"
+        },
+        "limiteDiario": {
+          ".validate": "newData.isNumber() && (newData.val() === 15 || newData.val() === 30)"
         }
       }
     }
