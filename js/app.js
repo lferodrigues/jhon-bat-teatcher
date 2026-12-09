@@ -1028,8 +1028,8 @@ window.addEventListener('jb-gemini-cota', (e) => {
 });
 window.addEventListener('jb-voz-troca', (e) => {
   toast(e.detail?.cota === 'dia'
-    ? 'A cota de hoje da voz do Google acabou: o professor passou para a voz da Microsoft. 🎙️'
-    : 'A voz do Google engasgou: usando a voz da Microsoft por um minutinho. 🎙️');
+    ? 'A voz do Google não respondeu: esta fala saiu com a voz da Microsoft. A próxima tenta o Google de novo. 🎙️'
+    : 'A voz do Google engasgou: esta fala saiu com a voz da Microsoft. 🎙️');
 });
 
 // ---------- Início ----------

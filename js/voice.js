@@ -53,11 +53,6 @@ const geminiVoando = new Map(); // fala -> Promise<Blob> já pedida (pré-busca 
 
 const NUVEM_OFF = 'jb_nuvem_off_ate'; // Google e Azure fora: usa a voz reserva local até esse horário
 
-function googleLivre() {
-  const ate = Number(localStorage.getItem(GEMINI_OFF) || 0);
-  return !ate || Date.now() > ate;
-}
-
 /** true enquanto alguma voz da nuvem (Google ou, se ele cair, Azure) estiver disponível. */
 export function geminiOn() {
   if (geminiSemChave) return false;
@@ -66,6 +61,7 @@ export function geminiOn() {
 }
 
 let ultimoProvedor = 'google';
+let avisouTroca = false;
 /** 'google' ou 'azure': quem gerou a última fala. */
 export function provedorVoz() { return ultimoProvedor; }
 
@@ -110,7 +106,6 @@ async function geminiFala(segments, opts, token, signal) {
     lang: opts.langCode, persona: opts.persona, slow: !!opts.slow,
     raiva: (opts.raiva || 0) >= 80 ? 80 : (opts.raiva || 0) >= 50 ? 50 : 0,
   };
-  if (!googleLivre()) body.semGemini = true; // Google sem cota: o servidor vai direto na Azure
   const key = await chaveFala(body).catch(() => null);
   if (key && geminiMemo.has(key)) { const b = geminiMemo.get(key); ultimoProvedor = b.prov || 'google'; return b; }
   if (key && geminiVoando.has(key)) return geminiVoando.get(key);
@@ -161,10 +156,11 @@ async function geminiBusca(body, key, token, signal) {
   const prov = r.headers.get('X-TTS-Provider') || '';
   ultimoProvedor = prov.startsWith('azure') ? 'azure' : 'google';
   const gFalhou = r.headers.get('X-Gemini-Falhou');
-  if (gFalhou === 'dia' || gFalhou === 'minuto') { // próximas falas já vão direto na Azure
-    bloqueiaGemini(gFalhou);
+  if (gFalhou && !avisouTroca) { // só avisa; a próxima fala tenta o Google de novo
+    avisouTroca = true;
     window.dispatchEvent(new CustomEvent('jb-voz-troca', { detail: { cota: gFalhou } }));
   }
+  if (!gFalhou && ultimoProvedor === 'google') avisouTroca = false;
   const blob = await r.blob();
   blob.prov = ultimoProvedor;
   if (key) {

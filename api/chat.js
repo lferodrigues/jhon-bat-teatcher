@@ -2,6 +2,7 @@
 import { requireUser, sendError, onlyPost, groqKey, groqError, httpError } from './_lib.js';
 import { LANGUAGES, LEVELS, HUMORES, levelIndex } from '../js/curriculum.js';
 import { repertorio } from './_xingamentos.js';
+import { veredito } from './_compara.js';
 
 const TONS = {
   1: `HUMOR: CALMO E SERENO. Você fala de forma tranquila, doce e acolhedora, como um professor zen.
@@ -103,7 +104,7 @@ COMO CONVERSAR:
 ${fasePrompt(p, lang, lvl, licaoIdx)}
 
 REGRAS GERAIS DA AULA:
-- A fala do aluno vem de reconhecimento de voz: ignore pontuação, maiúsculas e pequenas diferenças de grafia típicas de transcrição; julgue as palavras, a ordem, a gramática e a pronúncia que dá para perceber.
+- A fala do aluno vem de reconhecimento de voz: você NÃO ouve o áudio, só o texto. Ignore pontuação, maiúsculas, acentos, contrações (what's = what is), números em algarismo e pequenas diferenças de grafia típicas de transcrição. Se as palavras batem, é ACERTO: não invente erro de pronúncia e nunca marque erro só para poder dar bronca. Siga a CHECAGEM AUTOMÁTICA quando ela vier.
 - Quando ele errar, corrija conforme o seu humor, diga a forma certa e peça para ele repetir a MESMA frase de novo (o campo "frase_alvo" continua o mesmo). Quando acertar, comemore rápido e passe para a próxima frase.
 - Depois de 6 a 8 frases/trocas bem-sucedidas cobrindo o tema da lição, faça uma mini revisão, parabenize e marque "licao_concluida": true. Não conclua antes disso.
 - Seja BREVE: no máximo 3 falas e cerca de 35 palavras no total por turno, porque tudo vira áudio pago. Nada de enrolação, repetição ou frase de efeito sobrando. A PRIMEIRA fala é curtinha (até 10 palavras, ex.: uma reação ao que ele disse).
@@ -214,7 +215,7 @@ function userTurn(message, p) {
     ? `\n[Lembrete do modo pistola: se ele errou, xingue pesado e sem dó, com palavrões por extenso (${(p.errosSeguidos | 0) + 1}º erro seguido se errar agora), e depois ensine o certo.]`
     : '';
   const alvo = typeof p.fraseAlvo === 'string' && p.fraseAlvo.trim()
-    ? `\n[Frase que ele devia falar: "${p.fraseAlvo.trim().slice(0, 300)}". Compare com ela.]`
+    ? `\n[Frase que ele devia falar: "${p.fraseAlvo.trim().slice(0, 300)}". Compare com ela.]\n${veredito(message, p.fraseAlvo, p.lang)}`
     : '';
   return `O aluno falou: "${message}"${alvo}${lembrete}`;
 }
