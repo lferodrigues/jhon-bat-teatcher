@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Administrador — Jhon Bat 🦇</title>
+  <meta name="robots" content="noindex" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦇</text></svg>" />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/style.css" />
+  <meta name="theme-color" content="#1c1640" />
+</head>
+<body class="pagina-admin">
+  <div class="stars"></div>
+  <header class="container nav">
+    <a class="brand" href="/admin">🦇 Jhon <span>Bat</span> <small class="adm-tag">ADMIN</small></a>
+    <div class="adm-nav">
+      <span class="muted" id="adm-atual">Carregando...</span>
+      <button class="btn ghost small" id="adm-sair" type="button">Sair</button>
+    </div>
+  </header>
+  <main class="container adm">
+    <div class="adm-aviso hidden" id="adm-aviso"></div>
+
+    <section class="adm-cards" id="adm-cards"></section>
+
+    <section class="card adm-bloco">
+      <div class="adm-bloco-top">
+        <h2>Uso das APIs</h2>
+        <span class="muted" id="adm-dia"></span>
+      </div>
+      <div class="adm-tabela-wrap"><table class="adm-tabela" id="adm-apis"></table></div>
+      <p class="muted adm-nota">Contado pelo servidor a partir de hoje (não inclui o que foi usado antes do painel existir). Azure grátis (F0): cerca de 500 mil caracteres por mês. Gemini grátis: poucos pedidos por dia.</p>
+    </section>
+
+    <section class="card adm-bloco">
+      <div class="adm-bloco-top">
+        <h2>Usuários</h2>
+        <input id="adm-busca" type="search" placeholder="Buscar nome ou e-mail" />
+      </div>
+      <div class="adm-tabela-wrap"><table class="adm-tabela" id="adm-users"></table></div>
+    </section>
+  </main>
+  <script type="module" src="/js/admin.js"></script>
+  <script src="/js/protege.js"></script>
+</body>
+</html>

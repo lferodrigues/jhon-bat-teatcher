@@ -615,3 +615,28 @@ body.thinking .bat-halo::before {
 .erro-404 p { max-width: 520px; margin: 0; }
 .erro-frase { padding: 10px 16px; border-radius: 14px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .1); }
 .erro-botoes { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 10px; }
+
+/* Painel do administrador */
+.adm-tag { font-size: .62rem; letter-spacing: .08em; padding: 2px 7px; border-radius: 999px; background: var(--gold); color: #1c1640; font-weight: 800; vertical-align: middle; }
+.adm-nav { display: flex; align-items: center; gap: 12px; }
+.adm { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 18px; padding-bottom: 40px; }
+.adm-aviso { padding: 14px 16px; border-radius: 14px; background: rgba(255, 209, 102, .12); border: 1px solid rgba(255, 209, 102, .4); }
+.adm-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+.adm-card { display: flex; gap: 14px; align-items: flex-start; padding: 16px; }
+.adm-card-i { font-size: 1.8rem; }
+.adm-card-v { font-family: var(--display); font-size: 1.9rem; font-weight: 700; line-height: 1.1; }
+.adm-card-s { font-size: .82rem; }
+.adm-bloco { padding: 18px; }
+.adm-bloco-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.adm-bloco-top h2 { margin: 0; font-family: var(--display); }
+.adm-bloco-top input { max-width: 260px; margin: 0; }
+.adm-tabela-wrap { overflow-x: auto; }
+.adm-tabela { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.adm-tabela th { text-align: left; color: var(--muted); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid rgba(255, 255, 255, .12); white-space: nowrap; }
+.adm-tabela td { padding: 10px; border-bottom: 1px solid rgba(255, 255, 255, .06); vertical-align: top; }
+.adm-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #64748b; margin-top: 5px; }
+.adm-dot.on { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+.adm-pag { color: #4ade80; }
+.adm-del { background: rgba(239, 68, 68, .15); border: 1px solid rgba(239, 68, 68, .5); color: #fca5a5; box-shadow: none; white-space: nowrap; }
+.adm-del.confirma { background: #dc2626; color: #fff; }
+.adm-nota { font-size: .8rem; margin: 10px 0 0; }

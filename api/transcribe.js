@@ -1,4 +1,5 @@
 // Transcreve a fala do aluno com o Whisper da Groq.
+import { conta } from './_admin.js';
 import { requireUser, sendError, onlyPost, groqKey, groqError, httpError } from './_lib.js';
 
 const LANGS = { en: 'en', es: 'es', it: 'it', ko: 'ko', zh: 'zh', de: 'de', la: 'la', ru: 'ru', pt: 'pt' };
@@ -29,6 +30,7 @@ export default async function handler(req, res) {
     if (!r.ok) throw await groqError(r, 'stt');
     const data = await r.json();
     res.status(200).json({ text: (data.text || '').trim() });
+    await conta('whisper', { pedidos: 1 });
   } catch (err) {
     sendError(res, err);
   }
