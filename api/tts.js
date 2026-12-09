@@ -7,7 +7,8 @@
 //     A Groq hoje só tem vozes em inglês e árabe, então não serve para o português.
 // Sem nenhum dos dois para o idioma pedido, responde 501 e o navegador usa a voz local como último recurso.
 import { requireUser, sendError, onlyPost, httpError } from './_lib.js';
-import { geminiSpeech } from './_gemini.js';
+import { geminiSpeech, geminiKey } from './_gemini.js';
+import { azureSpeech, azureKey } from './_azure.js';
 
 const LANG_CODES = { pt: 'pt', en: 'en', es: 'es', it: 'it', ko: 'ko', zh: 'zh', de: 'de', la: 'it', ru: 'ru' };
 const FALLBACK_MODEL = 'eleven_flash_v2_5';
@@ -95,16 +96,33 @@ export default async function handler(req, res) {
     if (Array.isArray(segments)) {
       await requireUser(req);
       if (segments.length > 12) throw httpError(400, 'Fala longa demais.');
-      try {
-        const out = await geminiSpeech(segments, { lang, persona, slow: !!slow, raiva: Number(raiva) || 0 });
-        res.setHeader('Content-Type', out.mime);
-        res.setHeader('Cache-Control', 'no-store');
-        res.setHeader('X-TTS-Provider', `gemini:${out.model}`);
-        res.status(200).send(out.audio);
-      } catch (e) {
-        if (e.status === 429) { res.status(429).json({ error: e.message, cota: e.cota }); return; }
-        throw e;
+      // Cadeia de vozes na nuvem: Google (Gemini) -> Microsoft (Azure). Se as duas falharem, o navegador usa a voz reserva local.
+      const o = { lang, persona, slow: !!slow, raiva: Number(raiva) || 0 };
+      const semGemini = !!req.body.semGemini;
+      if (!geminiKey() && !azureKey()) throw httpError(501, 'Nenhuma voz na nuvem configurada.');
+      let out = null;
+      let gErr = null;
+      let aErr = null;
+      if (geminiKey() && !semGemini) {
+        try { out = await geminiSpeech(segments, o); } catch (e) { gErr = e; }
       }
+      if (!out && azureKey()) {
+        try { out = await azureSpeech(segments, o); } catch (e) { aErr = e; }
+      }
+      if (!out) {
+        const e = gErr || aErr;
+        const cota = gErr?.cota || (semGemini ? 'pulado' : null) || aErr?.cota;
+        if (cota || e?.status === 429) {
+          res.status(429).json({ error: [gErr?.message, aErr?.message].filter(Boolean).join(' / ') || 'Vozes da nuvem indisponíveis.', cota: gErr?.cota || (semGemini ? 'pulado' : 'minuto'), azure: azureKey() ? 'falhou' : 'sem' });
+          return;
+        }
+        throw e || httpError(502, 'Vozes da nuvem indisponíveis.');
+      }
+      res.setHeader('Content-Type', out.mime);
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-TTS-Provider', out.model === 'azure' ? 'azure' : `gemini:${out.model}`);
+      if (gErr) res.setHeader('X-Gemini-Falhou', gErr.cota || String(gErr.status || 'erro'));
+      res.status(200).send(out.audio);
       return;
     }
     const useEleven = !!process.env.ELEVENLABS_API_KEY;

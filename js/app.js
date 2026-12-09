@@ -586,6 +586,12 @@ function showEngine(kind, code) {
     el.title = 'Voz do Gemini TTS do Google';
     return;
   }
+  if (kind === 'azure') {
+    el.className = 'voice-engine good';
+    el.textContent = '🎙️ Voz humanizada (Microsoft)';
+    el.title = 'A voz do Google não respondeu; usando a reserva da Microsoft Azure';
+    return;
+  }
   const st = voiceStatus(code, state.profile.persona);
   const nomeLang = code === 'pt' ? 'português' : LANGUAGES[code]?.nome.toLowerCase();
   if (kind === 'piper' || kind === 'api') {
@@ -1040,9 +1046,16 @@ window.addEventListener('jb-voice-progress', (e) => {
 });
 
 window.addEventListener('jb-gemini-cota', (e) => {
-  toast(e.detail?.cota === 'dia'
+  const d = e.detail || {};
+  if (d.azure === 'falhou') toast('As vozes do Google e da Microsoft não responderam agora. Usando a voz reserva por 1 minuto.');
+  else toast(d.cota === 'dia'
     ? 'A cota grátis de hoje da voz do Google acabou. Até amanhã o professor usa a voz reserva.'
     : 'Muitas falas seguidas para a voz do Google. Usando a voz reserva por 1 minuto.');
+});
+window.addEventListener('jb-voz-troca', (e) => {
+  toast(e.detail?.cota === 'dia'
+    ? 'A cota de hoje da voz do Google acabou: o professor passou para a voz da Microsoft. 🎙️'
+    : 'A voz do Google engasgou: usando a voz da Microsoft por um minutinho. 🎙️');
 });
 
 // ---------- Início ----------
