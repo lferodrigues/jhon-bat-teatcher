@@ -459,6 +459,14 @@ function afterSpeech(id) {
   else { setStatus(ouvidos()); setMicState('closed'); }
 }
 
+// Resposta livre (entrevista, perguntas sobre você): ouve várias frases e espera uma pausa longa.
+// Repetir a frase do cartão continua rápido: entrega assim que a frase fecha.
+function respostaLivre() {
+  if (state.mode === 'entrevista') return true;
+  const cartao = !!state.lastPhrase && !$('#phrase-card').classList.contains('hidden');
+  return !cartao || !/REPET/i.test(call.tip || '');
+}
+
 // Reconhecimento do próprio navegador: o texto sai na hora, sem enviar áudio.
 function startWebSpeech(auto) {
   const naAula = (state.mode === 'aula' || state.mode === 'teste') && !!state.lastPhrase && !$('#phrase-card').classList.contains('hidden');
@@ -466,6 +474,7 @@ function startWebSpeech(auto) {
   const phrase = $('#pc-alvo').dataset.text || '';
   try {
     listener.start(lang, {
+      longo: respostaLivre(),
       onInterim: (t) => {
         $('#bat-halo').style.setProperty('--lvl', '0.6');
         const acerto = aoVivo(t, phrase);
@@ -474,7 +483,7 @@ function startWebSpeech(auto) {
           call.fill = Math.min(96, Math.max(acerto * 100, Math.min(40, (t.length / phrase.length) * 40)));
           $('#pc-alvo').style.setProperty('--fill', call.fill.toFixed(1) + '%');
         }
-        setStatus('Ouvindo você... 👂');
+        setStatus(respostaLivre() ? 'Ouvindo... pode continuar, toque no ■ quando terminar' : 'Ouvindo você... 👂');
       },
       onFinal: (t) => { call.listening = false; setMicState('wait'); send(t); },
       onNoSpeech: () => { call.listening = false; setMicState('closed'); setStatus('Toque no 🎤 quando quiser falar'); },
@@ -492,7 +501,7 @@ function startWebSpeech(auto) {
     });
     call.listening = true;
     setMicState('open');
-    setStatus(ouvidos());
+    setStatus(respostaLivre() ? 'Pode falar à vontade 🗣️ Toque no ■ quando terminar' : ouvidos());
   } catch (e) {
     useWebSpeech = false;
     startListening(auto);
@@ -508,6 +517,7 @@ async function startListening(auto = false) {
   try {
     await recorder.start({
       maxWait: 15000,
+      silence: respostaLivre() ? 2500 : 900,
       onEnd: () => finishListening(),
       onTimeout: () => { recorder.stop(); call.listening = false; setMicState('closed'); setStatus('Toque no 🎤 quando quiser falar'); },
       onLevel: (v) => { $('#bat-halo').style.setProperty('--lvl', v.toFixed(2)); karaokeTick(v); },
