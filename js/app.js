@@ -591,7 +591,7 @@ function showEngine(kind, code) {
   // Primeiro, o motivo de não estar na voz do Google (é a voz principal).
   const g = geminiMotivo();
   if (g) {
-    el.textContent = `🤖 Voz reserva: a voz do Google não respondeu (${g.texto})`;
+    el.textContent = `🤖 Voz reserva (${g.texto})`;
     el.title = g.texto;
     return;
   }
