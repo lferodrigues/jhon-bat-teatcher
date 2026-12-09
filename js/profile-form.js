@@ -50,7 +50,7 @@ export function mountProfileFields(container, initial = {}) {
   const persona = initial.persona || 'john';
   container.querySelector(`input[name=pf-persona][value=${persona}]`).checked = true;
   container.querySelector(`input[name=pf-humor][value="${initial.humor || 2}"]`).checked = true;
-  const lim = Number(initial.limiteMin) === 15 ? 15 : 30;
+  const lim = Number(initial.limiteMin) === 30 ? 30 : 15;
   container.querySelector(`input[name=pf-limite][value="${lim}"]`).checked = true;
 
   const hints = {
@@ -91,7 +91,7 @@ export function mountProfileFields(container, initial = {}) {
         nascimento: $('#pf-nasc').value,
         persona: container.querySelector('input[name=pf-persona]:checked').value,
         humor: Number(container.querySelector('input[name=pf-humor]:checked').value),
-        limiteMin: Number(container.querySelector('input[name=pf-limite]:checked')?.value || 30),
+        limiteMin: Number(container.querySelector('input[name=pf-limite]:checked')?.value || 15),
         idiomas: [...container.querySelectorAll('input[name=pf-lang]:checked')].map((b) => b.value).slice(0, 2),
       };
     },

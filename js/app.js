@@ -77,7 +77,7 @@ function percent(p) {
 
 // ---------- Tempo de aula por dia ----------
 const uso = { seg: 0, dia: hojeKey(), salvo: 0 };
-const limiteSeg = () => (Number(state.profile?.limiteMin) === 15 ? 15 : 30) * 60; // planos: 15 ou 30 min por dia
+const limiteSeg = () => (Number(state.profile?.limiteMin) === 30 ? 30 : 15) * 60; // planos: 15 (padrão) ou 30 min por dia
 function virouDia() {
   if (uso.dia !== hojeKey()) { uso.dia = hojeKey(); uso.seg = 0; uso.salvo = 0; }
 }
@@ -109,6 +109,17 @@ function limiteAtingido() {
   toast(`⏱️ Acabou o seu tempo de aula de hoje (${limiteTxt()}). Até amanhã! 🦇`);
   renderDashboard();
 }
+// Faltando 2 minutos, o professor avisa que a aula está acabando, que o progresso fica salvo e que amanhã continua.
+let despedidaDia = '';
+function despedidaTick() {
+  const resta = limiteSeg() - uso.seg;
+  if (!call.timer || resta > 120 || resta < 20 || despedidaDia === uso.dia) return;
+  // espera o professor terminar de falar e a IA terminar de responder
+  if (state.busy || document.body.classList.contains('speaking')) return;
+  despedidaDia = uso.dia;
+  if (isListening()) stopListeningNow();
+  send('__DESPEDIDA__');
+}
 function contaUso() {
   clearInterval(call.usoTimer);
   call.usoTimer = setInterval(() => {
@@ -116,6 +127,7 @@ function contaUso() {
     if (document.visibilityState !== 'visible') return;
     uso.seg++;
     if (uso.seg % 15 === 0) salvaUso();
+    despedidaTick();
     if (uso.seg >= limiteSeg()) limiteAtingido();
   }, 1000);
 }

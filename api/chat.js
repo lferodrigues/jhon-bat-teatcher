@@ -209,6 +209,9 @@ function userTurn(message, p) {
   if (message === '__TESTE__') {
     return `[SISTEMA] A entrevista acabou. Comece o TESTE DE HUMOR agora: apresente a brincadeira e mande o desafio 1.`;
   }
+  if (message === '__DESPEDIDA__') {
+    return `[SISTEMA] Faltam só 2 minutos do tempo de aula de hoje. Avise ${p.nome || 'o aluno'}, de forma natural em português e no seu humor de sempre, que a aula de hoje está chegando ao fim, que todo o progresso dele fica salvo e que amanhã vocês continuam de onde pararam. Despeça-se. Se der, deixe uma última frase curta para ele repetir.`;
+  }
   if (message === '__RETOMAR__') {
     return `[SISTEMA] O aluno voltou para continuar de onde parou. Dê boas-vindas de volta, de forma natural em português, relembre rapidinho o que estavam vendo e siga com a próxima frase para ele falar.`;
   }

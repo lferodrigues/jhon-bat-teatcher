@@ -33,16 +33,14 @@ export {
 };
 
 export async function loadProfile(uid) {
-  const [snap, lim, antigo] = await Promise.all([
+  const [snap, plano] = await Promise.all([
     get(ref(db, `users/${uid}/profile`)),
-    get(ref(db, `users/${uid}/limiteDiario`)).catch(() => null),
-    get(ref(db, `users/${uid}/limiteMin`)).catch(() => null),
+    get(ref(db, `users/${uid}/plano`)).catch(() => null),
   ]);
   if (!snap.exists()) return null;
   const p = snap.val();
-  // Planos: 15 ou 30 min por dia. Quem tinha 45 ou 60 (planos antigos) passa a ter 30.
-  const v = lim?.exists() ? Number(lim.val()) : antigo?.exists() ? Number(antigo.val()) : null;
-  if (v) p.limiteMin = v <= 15 ? 15 : 30;
+  // Planos: 15 min por dia (padrão de todo mundo) ou 30, se o aluno escolher no perfil.
+  p.limiteMin = plano?.exists() && Number(plano.val()) === 30 ? 30 : 15;
   return p;
 }
 
@@ -62,8 +60,8 @@ export async function saveProfile(uid, data) {
   });
   // Limite diário fica fora do perfil (assim funciona mesmo com as regras antigas do banco).
   const lim = Number(data.limiteMin);
-  // Fica em limiteDiario (chave nova, aceita pelas regras antigas e novas do banco).
-  if ([15, 30].includes(lim)) await set(ref(db, `users/${uid}/limiteDiario`), lim);
+  // Fica em "plano" (os planos antigos não valem mais: todo mundo começou de novo em 15 min).
+  if ([15, 30].includes(lim)) await set(ref(db, `users/${uid}/plano`), lim);
 }
 
 export async function loadAllProgress(uid) {
