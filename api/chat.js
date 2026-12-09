@@ -2,7 +2,7 @@
 import { requireUser, sendError, onlyPost, groqKey, groqError, httpError } from './_lib.js';
 import { LANGUAGES, LEVELS, HUMORES, levelIndex } from '../js/curriculum.js';
 import { repertorio } from './_xingamentos.js';
-import { veredito } from './_compara.js';
+import { veredito, semelhanca } from './_compara.js';
 
 const TONS = {
   1: `HUMOR: CALMO E SERENO. Você fala de forma tranquila, doce e acolhedora, como um professor zen.
@@ -37,10 +37,10 @@ export function faseDaAula(levelId, lessonIndex) {
 function fasePrompt(p, lang, lvl, licaoIdx) {
   const fase = faseDaAula(lvl.id, licaoIdx);
   const ciclo = `CICLO DE CADA FRASE (siga sempre esta ordem):
-1. Em PORTUGUÊS (fala "pt"): explique rapidinho o que é a frase e quando se usa.
-2. Em ${lang.nome.toUpperCase()} (fala "alvo"): diga UMA frase curta, sozinha nessa fala, exatamente como o aluno deve falar.
-3. Em PORTUGUÊS (fala "pt"): peça para ele repetir em voz alta ("agora fala você!") e ESPERE. Não ensine outra frase no mesmo turno.
-4. No turno seguinte, compare o que ele falou com a "frase_alvo" e corrija.`;
+1. Em PORTUGUÊS (fala "pt"): PRIMEIRO explique o que a frase significa e quando se usa, e já peça para ele repetir (ex.: "Pra perguntar o nome de alguém, a gente diz assim. Repete comigo:").
+2. Em ${lang.nome.toUpperCase()} (fala "alvo"): POR ÚLTIMO, diga UMA frase curta, sozinha nessa fala, exatamente como o aluno deve falar. Ela é SEMPRE a última fala do turno: logo depois dela o microfone abre para o aluno repetir. Nunca fale a frase antes da explicação, e nada em português depois dela.
+3. ESPERE ele falar. Não ensine outra frase no mesmo turno.
+4. No turno seguinte, compare o que ele falou com a "frase_alvo" e corrija; na correção, a frase certa também vem por último, depois da bronca/explicação.`;
   if (fase === 'repetir') {
     return `FASE ATUAL: REPITA COMIGO. Nesta fase o aluno só REPETE frases.
 ${ciclo}
@@ -313,15 +313,30 @@ function parseJson(raw) {
   try { return m ? JSON.parse(m[0]) : null; } catch { return null; }
 }
 
+/**
+ * A frase que o aluno vai repetir fica sempre por último: primeiro a explicação em português,
+ * depois a frase no idioma, e aí o microfone abre. Se a IA inverter, a gente arruma.
+ */
+export function fraseNoFim(falas, fraseAlvo) {
+  const idx = falas.map((f, i) => (f.idioma === 'alvo' ? i : -1)).filter((i) => i >= 0);
+  if (!idx.length || idx[idx.length - 1] === falas.length - 1) return falas;
+  const alvo = String(fraseAlvo || '');
+  const k = idx.reduce((best, i) => (semelhanca(falas[i].texto, alvo) > semelhanca(falas[best].texto, alvo) ? i : best), idx[idx.length - 1]);
+  const out = falas.slice();
+  const [f] = out.splice(k, 1);
+  out.push(f);
+  return out;
+}
+
 function normalize(raw, p) {
   const out = parseJson(raw);
   if (!out || !Array.isArray(out.falas)) throw httpError(502, 'Resposta inválida da IA. Tente de novo.');
   const max = (HUMORES[p.humor] || HUMORES[2]).raivaMax;
   return {
-    falas: out.falas
+    falas: fraseNoFim(out.falas
       .filter((f) => f && typeof f.texto === 'string' && f.texto.trim())
       .slice(0, 5)
-      .map((f) => ({ idioma: f.idioma === 'alvo' ? 'alvo' : 'pt', texto: f.texto.trim() })),
+      .map((f) => ({ idioma: f.idioma === 'alvo' ? 'alvo' : 'pt', texto: f.texto.trim() })), out.frase_alvo),
     correcao: typeof out.correcao === 'string' ? out.correcao : '',
     resultado: ['acerto', 'erro', 'parcial', 'neutro'].includes(out.resultado) ? out.resultado : 'neutro',
     raiva: Math.max(0, Math.min(max, Number(out.raiva) || 0)),
