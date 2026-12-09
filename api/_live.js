@@ -11,7 +11,10 @@ import { semelhanca, normaliza } from './_compara.js';
 const WS_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 // Usados se a lista de modelos da conta não puder ser lida.
 const PADRAO = ['gemini-2.5-flash-native-audio-preview-12-2025', 'gemini-2.5-flash-native-audio-preview-09-2025', 'gemini-3.1-flash-live-preview'];
-const TEMPO_MAX = 15_000;
+// A Live gera o áudio mais ou menos no ritmo da fala: uma fala de 20 s leva uns 20 s para chegar inteira.
+// Por isso o limite é de silêncio (nada chegando) e não do tempo total.
+const OCIOSO = 8_000;
+const TEMPO_MAX = 50_000;
 
 let modelosCache = null;
 let modelosEm = 0;
@@ -59,7 +62,7 @@ function limpa(t) {
 function instrucoes({ lang, raiva }) {
   const nome = NOMES[lang] || 'the target language';
   const humor = raiva >= 80 ? 'Furious, loud.' : raiva >= 50 ? 'Impatient, sarcastic.' : 'Warm, friendly.';
-  return `Text-to-speech only. Read the user text aloud exactly, word for word, then stop. No replies or extra words. Portuguese parts: natural Brazilian teacher. ${nome} parts: native accent, slow and clear. ${humor}`;
+  return `Text-to-speech only. Read ALL of the user text aloud, word for word, from the first to the last word, then stop. No replies or extra words. Portuguese parts: natural Brazilian teacher. ${nome} parts: native accent, slow and clear. ${humor}`;
 }
 
 function wav(pcm, rate) {
@@ -75,7 +78,7 @@ function wav(pcm, rate) {
  * Uma sessão Live: manda o roteiro e repassa o áudio PCM e a transcrição conforme chegam.
  * ev.audio(buf, rate) e ev.texto(transcricaoAteAgora) podem devolver 'parar' para encerrar na hora.
  */
-function sessao(model, key, script, o, ev = {}) {
+function sessao(model, key, script, o, ev = {}, tempoMax = TEMPO_MAX) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(process.env.GEMINI_LIVE_WS || WS_URL, { headers: { 'x-goog-api-key': key } });
     const partes = [];
@@ -83,12 +86,23 @@ function sessao(model, key, script, o, ev = {}) {
     let transcricao = '';
     let tokens = 0;
     let fim = false;
+    let continuou = false;
+    const envia = (texto) => {
+      if (/^gemini-2\./.test(model)) {
+        ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: texto }] }], turnComplete: true } }));
+      } else {
+        ws.send(JSON.stringify({ realtimeInput: { text: texto } }));
+      }
+    };
     const acaba = (err) => {
-      if (fim) return; fim = true; clearTimeout(timer);
+      if (fim) return; fim = true; clearTimeout(timer); clearTimeout(ocioso);
       try { ws.close(); } catch { /* já fechou */ }
       err ? reject(err) : resolve({ pcm: Buffer.concat(partes), rate, transcricao, tokens });
     };
-    const timer = setTimeout(() => acaba(Object.assign(new Error('demorou demais'), { tipo: 'tempo' })), TEMPO_MAX);
+    const timer = setTimeout(() => acaba(Object.assign(new Error('demorou demais'), { tipo: 'tempo' })), tempoMax);
+    let ocioso = null;
+    const vivo = () => { clearTimeout(ocioso); ocioso = setTimeout(() => acaba(Object.assign(new Error('parou de responder'), { tipo: 'tempo' })), OCIOSO); };
+    vivo();
     ws.on('open', () => {
       ws.send(JSON.stringify({
         setup: {
@@ -104,16 +118,10 @@ function sessao(model, key, script, o, ev = {}) {
       }));
     });
     ws.on('message', (raw) => {
+      vivo();
       let m;
       try { m = JSON.parse(raw.toString()); } catch { return; }
-      if (m.setupComplete) {
-        if (/^gemini-2\./.test(model)) {
-          ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: script }] }], turnComplete: true } }));
-        } else {
-          ws.send(JSON.stringify({ realtimeInput: { text: script } }));
-        }
-        return;
-      }
+      if (m.setupComplete) { envia(script); return; }
       if (m.usageMetadata?.totalTokenCount) tokens = m.usageMetadata.totalTokenCount;
       const sc = m.serverContent;
       if (!sc) { if (m.goAway) acaba(new Error('sessão encerrada pelo Google')); return; }
@@ -131,7 +139,12 @@ function sessao(model, key, script, o, ev = {}) {
         transcricao += sc.outputTranscription.text;
         if (ev.texto?.(transcricao) === 'parar') return acaba();
       }
-      if (sc.turnComplete) acaba();
+      if (sc.turnComplete) {
+        // Parou antes do fim do texto? Manda ler o resto na mesma sessão (uma vez).
+        const resto = !continuou && faltou(transcricao, script);
+        if (resto) { continuou = true; envia(resto); return; }
+        acaba();
+      }
     });
     ws.on('close', (code, motivo) => {
       const txt = motivo?.toString() || '';
@@ -139,6 +152,15 @@ function sessao(model, key, script, o, ev = {}) {
     });
     ws.on('error', (e) => acaba(e));
   });
+}
+
+/** Se a transcrição cobriu bem menos que o roteiro, devolve o trecho que faltou ler (ou null). */
+export function faltou(transcricao, script) {
+  if (!transcricao) return null;
+  const t = normaliza(transcricao, 'pt').split(' ').filter(Boolean).length;
+  const palavras = String(script).split(/\s+/).filter(Boolean);
+  if (palavras.length < 6 || t >= palavras.length * 0.6 || palavras.length - t < 3) return null;
+  return palavras.slice(Math.max(0, t - 1)).join(' ');
 }
 
 /** Começo da transcrição bate com o começo do roteiro? (null = ainda não dá para dizer) */
@@ -164,7 +186,7 @@ function falhaFinal(estado) {
 }
 
 export function roteiro(segments) {
-  return segments.map((s) => limpa(s.texto)).filter(Boolean).join('\n');
+  return segments.map((s) => limpa(s.texto)).filter(Boolean).join(' ');
 }
 
 /**
@@ -180,7 +202,7 @@ export async function liveStream(segments, opts, res, headersExtras = {}) {
   if (!script) throw httpError(400, 'Texto vazio.');
   const inicio = Date.now();
   const estado = { cota: false, ultimo: '' };
-  const limiteTexto = normaliza(script, 'pt').length * 1.5 + 20;
+  const limiteTexto = normaliza(script, 'pt').length * 2 + 60; // folga: transcrição de outro idioma sai maior
   for (const model of await modelos(key)) {
     if ((ruins.get(model) || 0) > Date.now()) continue;
     if (Date.now() - inicio > 5_000) break;
@@ -248,7 +270,7 @@ export async function liveSpeech(segments, opts) {
     if ((ruins.get(model) || 0) > Date.now()) continue;
     if (Date.now() - inicio > 6_000) break;
     try {
-      const r = await sessao(model, key, script, opts);
+      const r = await sessao(model, key, script, opts, {}, 25_000);
       const seg = r.pcm.length / 2 / r.rate;
       const sim = r.transcricao ? semelhanca(r.transcricao, script, 'pt') : null;
       const porChar = seg / script.length;

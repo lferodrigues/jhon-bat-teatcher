@@ -363,10 +363,11 @@ export async function speakSegments(segments, opts) {
 
   // 1º: voz do Google, a fala inteira de uma vez (fluida e com a mesma entonação do começo ao fim).
   if (token && geminiOn() && segments.some((s) => s.texto?.trim())) {
+    let aoVivo = null;
     try {
       // "Devagar" reaproveita o mesmo áudio da fala normal tocado mais lento: nenhum pedido a mais.
       // Fala normal pede em streaming: o Google Live começa a tocar no 1º pedaço que chega.
-      const aoVivo = opts.slow ? null : { comeco: () => { if (my === speakToken) { opts.onEngine?.(ultimoProvedor, opts.langCode); opts.onTalk?.(true); } } };
+      aoVivo = opts.slow ? null : { comeco: () => { if (my === speakToken) { opts.onEngine?.(ultimoProvedor, opts.langCode); opts.onTalk?.(true); } } };
       const blob = await geminiFala(segments, { ...opts, slow: false }, token, ctl.signal, aoVivo);
       if (my !== speakToken) { aoVivo?.player?.parar(); return; }
       if (blob) {
@@ -383,6 +384,8 @@ export async function speakSegments(segments, opts) {
     } catch (e) {
       if (e?.name === 'AbortError') return;
       console.warn('voz do Google', e);
+      // A conexão caiu no meio: deixa terminar o que já chegou e não fala de novo com outra voz.
+      if (aoVivo?.player) { await aoVivo.player.fim(); return; }
     } finally {
       if (my === speakToken) opts.onTalk?.(false);
     }
