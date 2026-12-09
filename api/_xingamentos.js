@@ -10,6 +10,10 @@ export const PALAVROES = [
   'puta falta de sacanagem', 'porra nenhuma', 'merda nenhuma', 'foda-se', 'que bosta', 'caceta', 'diacho',
   'raios me partam', 'pelas barbas do capeta', 'cu de foca', 'bagaça', 'droga do caralho', 'merdinha',
   'tô fodido com você', 'puta vida', 'que cagada', 'cagou tudo', 'fez merda de novo',
+  'vai pra puta que pariu', 'seu merda', 'seu bosta', 'pau no cu', 'vai tomar no olho do cu', 'porra do caralho',
+  'caralho voador', 'puta que pariu de novo', 'merda fedida', 'cagada monumental', 'fodeu tudo', 'puta merda do inferno',
+  'desgraçado do inferno', 'filho de uma rapariga', 'vai cagar', 'que caralhos', 'cu de burro', 'vai se lascar',
+  'porra, caralho e merda', 'bosta seca', 'cagão', 'escroto', 'babaca', 'imbecil do caralho', 'idiota', 'vagabundo preguiçoso',
 ];
 
 export const APELIDOS = [
@@ -71,7 +75,7 @@ export function repertorio(humor, history) {
   const livre = (l) => l.filter((w) => !usados.includes(w.toLowerCase()));
   if (humor === 5) {
     return `REPERTÓRIO SORTEADO PARA ESTE TURNO (varie de verdade!):
-- Palavrões: ${sorteia(livre(PALAVROES), 6).join(', ')}
+- Palavrões (use vários, dos pesados): ${sorteia(livre(PALAVROES), 9).join(', ')}
 - Apelidos/xingamentos: ${sorteia(livre(APELIDOS), 6).join(', ')}
 - Gírias: ${sorteia(livre(GIRIAS), 5).join(', ')}
 - Tiradas (adapte, não copie igual): ${sorteia(TIRADAS, 3).join(' | ')}

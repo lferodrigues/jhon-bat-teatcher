@@ -289,12 +289,13 @@ export async function speakSegments(segments, opts) {
   // 1º: voz do Google, a fala inteira de uma vez (fluida e com a mesma entonação do começo ao fim).
   if (token && geminiOn() && segments.some((s) => s.texto?.trim())) {
     try {
-      const blob = await geminiFala(segments, opts, token, ctl.signal);
+      // "Devagar" reaproveita o mesmo áudio da fala normal tocado mais lento: nenhum pedido a mais.
+      const blob = await geminiFala(segments, { ...opts, slow: false }, token, ctl.signal);
       if (my !== speakToken) return;
       if (blob) {
         opts.onEngine?.(ultimoProvedor, opts.langCode);
         opts.onTalk?.(true); // a boca só mexe quando o som sai de verdade
-        await playBlob(blob);
+        await playBlob(blob, opts.slow ? 0.72 : 1);
         return;
       }
     } catch (e) {
