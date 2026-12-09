@@ -548,40 +548,73 @@ export class SpeechListener {
   static supported() { return !!SR; }
   constructor() { this.rec = null; }
   get active() { return !!this.rec; }
-  start(lang, { onInterim, onFinal, onNoSpeech, onError }) {
-    const rec = new SR();
-    this.rec = rec;
-    rec.lang = lang;
-    rec.interimResults = true;
-    rec.continuous = false;
-    rec.maxAlternatives = 1;
-    let finalText = '';
-    let lastInterim = '';
+  /**
+   * longo: conversa livre (entrevista, perguntas abertas). Ouve várias frases seguidas, junta tudo e só
+   * entrega depois de uma pausa longa (pausaMs) ou quando o aluno toca no botão de parar.
+   */
+  start(lang, { onInterim, onFinal, onNoSpeech, onError, longo = false, pausaMs = 2500, maxMs = 90000 }) {
     let done = false;
-    const finish = (fn, arg) => { if (done) return; done = true; this.rec = null; fn?.(arg); };
-    this.kill = () => { done = true; };
-    rec.onresult = (e) => {
-      let interim = '';
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const r = e.results[i];
-        if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript;
-      }
-      lastInterim = (finalText + interim).trim();
-      onInterim?.(lastInterim);
-      // Frase fechada pelo navegador: entrega já, sem esperar o "fim" do reconhecimento (ganha uns 300–800 ms).
-      if (finalText.trim() && !interim) { finish(onFinal, finalText.trim()); try { rec.stop(); } catch { /* já parou */ } }
+    let parou = false; // botão de parar ou pausa longa: entrega o que tiver
+    let acumulado = ''; // texto das sessões anteriores (o navegador às vezes encerra sozinho no meio)
+    let sessao = '';
+    let lastInterim = '';
+    let timer = null;
+    const t0 = Date.now();
+    const finish = (fn, arg) => { if (done) return; done = true; clearTimeout(timer); this.rec = null; fn?.(arg); };
+    const total = () => `${acumulado} ${sessao}`.replace(/\s+/g, ' ').trim();
+    const encerra = () => { parou = true; try { this.rec?.stop(); } catch { /* já parou */ } };
+    const armaPausa = () => { clearTimeout(timer); timer = setTimeout(encerra, pausaMs); };
+    this.kill = () => { done = true; clearTimeout(timer); };
+    this.encerra = encerra;
+    const abre = () => {
+      const rec = new SR();
+      this.rec = rec;
+      rec.lang = lang;
+      rec.interimResults = true;
+      rec.continuous = longo;
+      rec.maxAlternatives = 1;
+      rec.onresult = (e) => {
+        // Junta os resultados da sessão inteira (alguns Androids repetem o texto acumulado: não duplica).
+        const finais = [];
+        let interim = '';
+        for (let i = 0; i < e.results.length; i++) {
+          const r = e.results[i];
+          const t = r[0].transcript.trim();
+          if (!r.isFinal) { interim += ' ' + t; continue; }
+          const ult = finais[finais.length - 1];
+          if (ult && t.toLowerCase().startsWith(ult.toLowerCase())) finais[finais.length - 1] = t; else finais.push(t);
+        }
+        sessao = finais.join(' ');
+        lastInterim = `${total()} ${interim}`.replace(/\s+/g, ' ').trim();
+        onInterim?.(lastInterim);
+        if (!longo) {
+          // Frase fechada pelo navegador: entrega já, sem esperar o "fim" do reconhecimento (ganha uns 300–800 ms).
+          if (sessao && !interim.trim()) { finish(onFinal, sessao); try { rec.stop(); } catch { /* já parou */ } }
+          return;
+        }
+        armaPausa();
+      };
+      rec.onerror = (e) => {
+        if (longo && (e.error === 'no-speech' || e.error === 'network') && total() && !parou) return; // o onend decide
+        if (e.error === 'no-speech' || e.error === 'aborted') return finish(onNoSpeech);
+        finish(onError, e.error);
+      };
+      rec.onend = () => {
+        if (done) return;
+        if (longo && !parou && Date.now() - t0 < maxMs) {
+          // O navegador encerrou sozinho (fim de frase no Android, limite de tempo): continua ouvindo.
+          acumulado = total() || lastInterim; sessao = '';
+          try { abre(); return; } catch { /* não deu para reabrir: entrega o que tem */ }
+        }
+        const text = (total() || lastInterim).trim();
+        if (text) finish(onFinal, text); else finish(onNoSpeech);
+      };
+      rec.start();
     };
-    rec.onerror = (e) => {
-      if (e.error === 'no-speech' || e.error === 'aborted') return finish(onNoSpeech);
-      finish(onError, e.error);
-    };
-    rec.onend = () => {
-      const text = (finalText || lastInterim).trim();
-      if (text) finish(onFinal, text); else finish(onNoSpeech);
-    };
-    rec.start();
+    if (longo) timer = setTimeout(encerra, 15000); // ninguém falou nada
+    abre();
   }
   /** Para de ouvir e entrega o que já foi reconhecido. */
-  stop() { try { this.rec?.stop(); } catch { /* já parou */ } }
+  stop() { if (this.encerra) this.encerra(); else try { this.rec?.stop(); } catch { /* já parou */ } }
   abort() { const r = this.rec; this.kill?.(); this.rec = null; try { r?.abort(); } catch { /* já parou */ } }
 }
