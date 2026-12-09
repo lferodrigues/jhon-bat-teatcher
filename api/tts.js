@@ -9,11 +9,13 @@
 import { requireUser, sendError, onlyPost, httpError } from './_lib.js';
 import { geminiSpeech, geminiKey } from './_gemini.js';
 import { azureSpeech, azureKey } from './_azure.js';
+import { liveSpeech, liveLigada } from './_live.js';
 import { conta } from './_admin.js';
 
 const LANG_CODES = { pt: 'pt', en: 'en', es: 'es', it: 'it', ko: 'ko', zh: 'zh', de: 'de', la: 'it', ru: 'ru' };
 const FALLBACK_MODEL = 'eleven_flash_v2_5';
 let geminiPausaAte = 0; // memória da instância quente da função
+let livePausaAte = 0;
 
 function elevenVoice(persona) {
   return persona === 'mary'
@@ -107,7 +109,13 @@ export default async function handler(req, res) {
       let out = null;
       let gErr = null;
       let aErr = null;
-      if (geminiKey() && !semGemini) {
+      let lErr = null;
+      // 1º: API Live do Gemini (áudio nativo, sem limite de pedidos por minuto no grátis).
+      const tentaLive = liveLigada() && Date.now() >= livePausaAte;
+      if (tentaLive) {
+        try { out = await liveSpeech(segments, o); out.live = true; } catch (e) { lErr = e; livePausaAte = Date.now() + (e.status === 429 ? 60_000 : 15_000); }
+      }
+      if (!out && geminiKey() && !semGemini) {
         try { out = await geminiSpeech(segments, o); } catch (e) { gErr = e; if (e.status === 429 && azureKey()) geminiPausaAte = Date.now() + 60_000; }
       }
       if (!out && azureKey()) {
@@ -115,22 +123,24 @@ export default async function handler(req, res) {
       }
       const chars = segments.reduce((n, s) => n + String(s?.texto || '').length, 0);
       const contagem = Promise.all([
-        !semGemini && geminiKey() ? conta('gemini', out && out.model !== 'azure' ? { pedidos: 1, chars } : { falhas: 1, cota_estourada: gErr?.status === 429 ? 1 : 0 }) : null,
+        tentaLive ? conta('gemini_live', out?.live ? { pedidos: 1, chars, tokens: out.tokens || 0 } : { falhas: 1, cota_estourada: lErr?.status === 429 ? 1 : 0 }) : null,
+        !out?.live && !semGemini && geminiKey() ? conta('gemini', out && out.model !== 'azure' ? { pedidos: 1, chars } : { falhas: 1, cota_estourada: gErr?.status === 429 ? 1 : 0 }) : null,
         out?.model === 'azure' ? conta('azure', { pedidos: 1, chars }) : aErr ? conta('azure', { falhas: 1 }) : null,
       ]);
       if (!out) {
         await contagem;
-        const e = gErr || aErr;
+        const e = gErr || aErr || lErr;
         const cota = gErr?.cota || (semGemini ? 'pulado' : null) || aErr?.cota;
         if (cota || e?.status === 429) {
-          res.status(429).json({ error: [gErr?.message, aErr?.message].filter(Boolean).join(' / ') || 'Vozes da nuvem indisponíveis.', cota: gErr?.cota || (semGemini ? 'pulado' : 'minuto'), azure: azureKey() ? 'falhou' : 'sem', azureErro: aErr?.message || '' });
+          res.status(429).json({ error: [lErr?.message, gErr?.message, aErr?.message].filter(Boolean).join(' / ') || 'Vozes da nuvem indisponíveis.', cota: gErr?.cota || (semGemini ? 'pulado' : 'minuto'), azure: azureKey() ? 'falhou' : 'sem', azureErro: aErr?.message || '' });
           return;
         }
         throw e || httpError(502, 'Vozes da nuvem indisponíveis.');
       }
       res.setHeader('Content-Type', out.mime);
       res.setHeader('Cache-Control', 'no-store');
-      res.setHeader('X-TTS-Provider', out.model === 'azure' ? 'azure' : `gemini:${out.model}`);
+      res.setHeader('X-TTS-Provider', out.model === 'azure' ? 'azure' : out.live ? `gemini-live:${out.model}` : `gemini:${out.model}`);
+      if (lErr) res.setHeader('X-Live-Falhou', String(lErr.message || 'erro').replace(/[^\x20-\x7e]/g, '').slice(0, 150));
       if (gErr) res.setHeader('X-Gemini-Falhou', gErr.cota || String(gErr.status || 'erro'));
       res.status(200).send(out.audio);
       await contagem;

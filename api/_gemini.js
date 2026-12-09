@@ -6,7 +6,7 @@ const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/interactions'
 // Cada modelo tem a sua própria cota diária: se um estoura, tenta o próximo.
 const MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.1-flash-tts-preview'];
 
-const NOMES = {
+export const NOMES = {
   en: 'English (British accent)', es: 'Spanish (Spain)', it: 'Italian', ru: 'Russian', de: 'German',
   ko: 'Korean', zh: 'Mandarin Chinese', la: 'Latin (ecclesiastical, Italian-style pronunciation)',
 };
@@ -20,14 +20,14 @@ function modelList() {
   return env ? [env, ...MODELS.filter((m) => m !== env)] : MODELS;
 }
 
-function voz(persona) {
+export function voz(persona) {
   // John sempre masculino, Mary sempre feminina.
   return persona === 'mary'
     ? process.env.GEMINI_VOICE_MARY || 'Sulafat'
     : process.env.GEMINI_VOICE_JOHN || 'Puck';
 }
 
-function humorStyle(raiva) {
+export function humorStyle(raiva) {
   if (raiva >= 80) return 'Now he is furious and exasperated: loud, sharp, scolding, but still understandable.';
   if (raiva >= 50) return 'He is getting impatient and a bit annoyed, sighing, sarcastic.';
   return 'Warm, friendly, patient and encouraging, with a light smile in the voice.';
