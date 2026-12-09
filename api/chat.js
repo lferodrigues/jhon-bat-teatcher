@@ -3,6 +3,7 @@ import { requireUser, sendError, onlyPost, groqKey, groqError, httpError } from 
 import { LANGUAGES, LEVELS, HUMORES, levelIndex } from '../js/curriculum.js';
 import { repertorio } from './_xingamentos.js';
 import { veredito, semelhanca } from './_compara.js';
+import { conta } from './_admin.js';
 
 const TONS = {
   1: `HUMOR: CALMO E SERENO. Você fala de forma tranquila, doce e acolhedora, como um professor zen.
@@ -243,7 +244,7 @@ async function groqRequest(model, messages, jsonMode) {
  * - se o modo JSON falhar (json_validate_failed), aproveita o texto gerado ou tenta sem o modo JSON;
  * - se o modelo configurado estiver indisponível (400/404), tenta os próximos da lista.
  */
-export async function callGroq(messages) {
+export async function callGroq(messages, meta = {}) {
   const models = modelList();
   let lastErr = null;
   for (const model of models) {
@@ -251,6 +252,7 @@ export async function callGroq(messages) {
       const r = await groqRequest(model, messages, jsonMode);
       if (r.ok) {
         const data = await r.json();
+        somaUso(meta, data.usage);
         return data.choices?.[0]?.message?.content || '';
       }
       const err = await groqError(r, model);
@@ -271,7 +273,7 @@ export async function callGroq(messages) {
  * Versão em streaming: chama onDelta(texto) a cada pedaço e devolve o texto completo.
  * O navegador começa a falar a 1ª frase enquanto o resto ainda está sendo gerado.
  */
-export async function streamGroq(messages, onDelta) {
+export async function streamGroq(messages, onDelta, meta = {}) {
   let lastErr = null;
   for (const model of modelList()) {
     const r = await groqRequest(model, messages, 'stream');
@@ -297,8 +299,10 @@ export async function streamGroq(messages, onDelta) {
         const payload = line.slice(5).trim();
         if (payload === '[DONE]') continue;
         try {
-          const d = JSON.parse(payload).choices?.[0]?.delta?.content;
+          const j = JSON.parse(payload);
+          const d = j.choices?.[0]?.delta?.content;
           if (d) { full += d; onDelta(d); }
+          if (j.x_groq?.usage || j.usage) somaUso(meta, j.x_groq?.usage || j.usage);
         } catch { /* linha incompleta */ }
       }
     }
@@ -306,6 +310,15 @@ export async function streamGroq(messages, onDelta) {
   }
   throw lastErr || httpError(502, 'Não consegui falar com a Groq.');
 }
+
+/** Junta o uso de tokens das chamadas da Groq deste pedido (para o painel do admin). */
+function somaUso(meta, u) {
+  if (!u) return;
+  meta.entrada = (meta.entrada || 0) + (u.prompt_tokens || 0);
+  meta.saida = (meta.saida || 0) + (u.completion_tokens || 0);
+  meta.chamadas = (meta.chamadas || 0) + 1;
+}
+const contaGroq = (meta) => conta('groq', { pedidos: meta.chamadas || 1, tokens: (meta.entrada || 0) + (meta.saida || 0), tokens_entrada: meta.entrada, tokens_saida: meta.saida });
 
 function parseJson(raw) {
   try { return JSON.parse(raw); } catch { /* tenta extrair */ }
@@ -383,11 +396,15 @@ export default async function handler(req, res) {
       try {
         const t0 = Date.now();
         let first = 0;
-        const full = await streamGroq(messages, (d) => { if (!first) first = Date.now() - t0; send({ d }); });
+        const meta = {};
+        const full = await streamGroq(messages, (d) => { if (!first) first = Date.now() - t0; send({ d }); }, meta);
         let result;
-        try { result = parse(full); } catch { result = parse(await callGroq(messages)); }
+        try { result = parse(full); } catch { result = parse(await callGroq(messages, meta)); }
         result.ms = { primeiro_pedaco: first, total: Date.now() - t0 };
         send({ final: result });
+        res.end();
+        await contaGroq(meta);
+        return;
       } catch (err) {
         console.error(err); send({ error: err.status ? err.message : 'Erro inesperado. Tente de novo.' });
       }
@@ -395,13 +412,15 @@ export default async function handler(req, res) {
       return;
     }
     let result;
+    const meta = {};
     try {
-      result = parse(await callGroq(messages));
+      result = parse(await callGroq(messages, meta));
     } catch (e) {
       if (e.status !== 502 || /Groq/.test(e.message)) throw e;
-      result = parse(await callGroq(messages)); // resposta mal formatada: uma nova tentativa
+      result = parse(await callGroq(messages, meta)); // resposta mal formatada: uma nova tentativa
     }
     res.status(200).json(result);
+    await contaGroq(meta);
   } catch (err) {
     sendError(res, err);
   }

@@ -1,6 +1,6 @@
 import {
   auth, onAuthStateChanged, signOut, loadProfile, saveProfile, loadAllProgress, saveProgress, saveInterests, authErrorPt,
-  hojeKey, loadUsoHoje, saveUsoHoje,
+  hojeKey, loadUsoHoje, saveUsoHoje, marcaOnline, setPagina, ADMIN_EMAIL,
 } from './firebase.js';
 import { LANGUAGES, LEVELS, HUMORES, levelIndex, idade, flagImg } from './curriculum.js';
 import { createBat, followCursor, moodFromAnger, setStorm } from './bat.js';
@@ -417,6 +417,7 @@ function startCall() {
 }
 
 function endCall() {
+  setPagina(state.user?.uid, 'painel');
   pensando(false);
   aoVivo('');
   clearInterval(call.timer);
@@ -610,6 +611,7 @@ function showEngine(kind, code) {
 }
 
 function openClass(lang) {
+  setPagina(state.user?.uid, `aula de ${LANGUAGES[lang]?.nome || lang}`);
   virouDia();
   if (uso.seg >= limiteSeg()) {
     toast(`⏱️ Você já usou seus ${limiteTxt()} de aula de hoje. Volta amanhã! 🦇`);
@@ -1042,7 +1044,9 @@ window.addEventListener('jb-voz-troca', (e) => {
 // ---------- Início ----------
 onAuthStateChanged(auth, async (user) => {
   if (!user) return location.replace('/login');
+  if ((user.email || '').toLowerCase() === ADMIN_EMAIL) return location.replace('/admin');
   state.user = user;
+  marcaOnline(user.uid, 'painel');
   try {
     const profile = await loadProfile(user.uid);
     if (!profile) return location.replace('/login#cadastro');

@@ -5,7 +5,7 @@ import {
   getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
   sendPasswordResetEmail, signInWithPopup, GoogleAuthProvider, signOut, updateProfile,
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
-import { getDatabase, ref, get, set, update, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js';
+import { getDatabase, ref, get, set, update, serverTimestamp, onDisconnect } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyBdWBbztoMreaNHu01P65jBZKNOFRhgeSE',
@@ -112,4 +112,19 @@ export function authErrorPt(err) {
     PERMISSION_DENIED: 'Sem permissão no banco de dados. Publique as regras do database.rules.json.',
   };
   return map[code] || map[err?.message] || err?.message || 'Algo deu errado.';
+}
+
+// ---------- Presença (para o painel do administrador ver quem está online) ----------
+export const ADMIN_EMAIL = 'adm@feliperodrigues.net'; // só para abrir o painel; quem libera o acesso é o servidor
+let presencaTimer = null;
+export function marcaOnline(uid, pagina = 'painel') {
+  const r = ref(db, `users/${uid}/online`);
+  const bate = () => set(r, { em: serverTimestamp(), pagina }).catch(() => {});
+  onDisconnect(r).remove().catch(() => {});
+  bate();
+  clearInterval(presencaTimer);
+  presencaTimer = setInterval(() => { if (document.visibilityState === 'visible') bate(); }, 60_000);
+}
+export function setPagina(uid, pagina) {
+  if (uid) set(ref(db, `users/${uid}/online`), { em: serverTimestamp(), pagina }).catch(() => {});
 }

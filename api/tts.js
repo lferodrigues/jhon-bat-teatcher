@@ -9,6 +9,7 @@
 import { requireUser, sendError, onlyPost, httpError } from './_lib.js';
 import { geminiSpeech, geminiKey } from './_gemini.js';
 import { azureSpeech, azureKey } from './_azure.js';
+import { conta } from './_admin.js';
 
 const LANG_CODES = { pt: 'pt', en: 'en', es: 'es', it: 'it', ko: 'ko', zh: 'zh', de: 'de', la: 'it', ru: 'ru' };
 const FALLBACK_MODEL = 'eleven_flash_v2_5';
@@ -112,7 +113,13 @@ export default async function handler(req, res) {
       if (!out && azureKey()) {
         try { out = await azureSpeech(segments, o); } catch (e) { aErr = e; }
       }
+      const chars = segments.reduce((n, s) => n + String(s?.texto || '').length, 0);
+      const contagem = Promise.all([
+        !semGemini && geminiKey() ? conta('gemini', out && out.model !== 'azure' ? { pedidos: 1, chars } : { falhas: 1, cota_estourada: gErr?.status === 429 ? 1 : 0 }) : null,
+        out?.model === 'azure' ? conta('azure', { pedidos: 1, chars }) : aErr ? conta('azure', { falhas: 1 }) : null,
+      ]);
       if (!out) {
+        await contagem;
         const e = gErr || aErr;
         const cota = gErr?.cota || (semGemini ? 'pulado' : null) || aErr?.cota;
         if (cota || e?.status === 429) {
@@ -126,6 +133,7 @@ export default async function handler(req, res) {
       res.setHeader('X-TTS-Provider', out.model === 'azure' ? 'azure' : `gemini:${out.model}`);
       if (gErr) res.setHeader('X-Gemini-Falhou', gErr.cota || String(gErr.status || 'erro'));
       res.status(200).send(out.audio);
+      await contagem;
       return;
     }
     const useEleven = !!process.env.ELEVENLABS_API_KEY;

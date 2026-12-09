@@ -1,7 +1,7 @@
 import {
   auth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
   sendPasswordResetEmail, signInWithPopup, GoogleAuthProvider, updateProfile,
-  loadProfile, saveProfile, authErrorPt,
+  loadProfile, saveProfile, authErrorPt, ADMIN_EMAIL,
 } from './firebase.js';
 import { mountProfileFields } from './profile-form.js';
 
@@ -42,6 +42,7 @@ function enterCompleteMode(user) {
 }
 
 async function routeAfterLogin(user) {
+  if ((user.email || '').toLowerCase() === ADMIN_EMAIL) return location.replace('/admin');
   const p = await loadProfile(user.uid);
   if (p) location.replace('/app');
   else enterCompleteMode(user);
