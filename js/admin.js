@@ -16,7 +16,8 @@ const desde = (ms) => {
 const NOMES_IDIOMA = { en: '🇬🇧', es: '🇪🇸', it: '🇮🇹', ko: '🇰🇷', zh: '🇨🇳', de: '🇩🇪', la: '🇻🇦', ru: '🇷🇺' };
 const APIS = [
   ['groq', 'Groq (IA do professor)', [['pedidos', 'pedidos'], ['tokens', 'tokens']]],
-  ['gemini', 'Google Gemini (voz)', [['pedidos', 'falas'], ['chars', 'caracteres'], ['cota_estourada', 'cota estourada']]],
+  ['gemini_live', 'Google Gemini Live (voz, áudio nativo)', [['pedidos', 'falas'], ['tokens', 'tokens'], ['falhas', 'falhas']]],
+  ['gemini', 'Google Gemini TTS (voz)', [['pedidos', 'falas'], ['chars', 'caracteres'], ['cota_estourada', 'cota estourada']]],
   ['azure', 'Microsoft Azure (voz)', [['pedidos', 'falas'], ['chars', 'caracteres'], ['falhas', 'falhas']]],
   ['whisper', 'Groq Whisper (ouvir)', [['pedidos', 'pedidos']]],
 ];
