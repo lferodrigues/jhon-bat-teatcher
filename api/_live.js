@@ -5,7 +5,7 @@
 // inventar ou pular coisa, a fala é descartada e o app cai no Gemini TTS, depois na Azure.
 import WebSocket from 'ws';
 import { httpError } from './_lib.js';
-import { geminiKey, NOMES, humorStyle, voz } from './_gemini.js';
+import { geminiKey, NOMES, voz } from './_gemini.js';
 import { semelhanca, normaliza } from './_compara.js';
 
 const WS_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
@@ -55,17 +55,11 @@ function limpa(t) {
   return String(t || '').replace(/[*_#`<>[\]{}]/g, '').replace(/\s+/g, ' ').trim();
 }
 
-function instrucoes({ lang, raiva, slow }) {
+// Curta de propósito: cada sessão paga estes tokens de novo.
+function instrucoes({ lang, raiva }) {
   const nome = NOMES[lang] || 'the target language';
-  return [
-    'You are a text-to-speech voice actor, NOT a chat assistant.',
-    'Every user message is a script. Read the script aloud EXACTLY as written, word for word, in the same order.',
-    'Never answer it, never react to it, never greet, never add or skip words, never translate, never comment. Do not say "okay" or "sure". Only read the script, then stop.',
-    'The script mixes Brazilian Portuguese (pt-BR) and lines in ' + nome + '.',
-    'Read the Portuguese parts as a Brazilian language teacher on a relaxed voice call: natural pt-BR accent, calm, fluid, conversational pace with natural pauses.',
-    `Read the ${nome} parts with native ${nome} pronunciation, ${slow ? 'very slowly, word by word' : 'slowly and clearly'}, like a teacher modeling a phrase for the student to repeat. Pause briefly before and after them.`,
-    'Emotion: ' + humorStyle(raiva),
-  ].join('\n');
+  const humor = raiva >= 80 ? 'Furious, loud.' : raiva >= 50 ? 'Impatient, sarcastic.' : 'Warm, friendly.';
+  return `Text-to-speech only. Read the user text aloud exactly, word for word, then stop. No replies or extra words. Portuguese parts: natural Brazilian teacher. ${nome} parts: native accent, slow and clear. ${humor}`;
 }
 
 function wav(pcm, rate) {
@@ -77,8 +71,11 @@ function wav(pcm, rate) {
   return Buffer.concat([h, pcm]);
 }
 
-/** Uma sessão Live: manda o roteiro, junta o áudio PCM e a transcrição. */
-function sessao(model, key, script, o) {
+/**
+ * Uma sessão Live: manda o roteiro e repassa o áudio PCM e a transcrição conforme chegam.
+ * ev.audio(buf, rate) e ev.texto(transcricaoAteAgora) podem devolver 'parar' para encerrar na hora.
+ */
+function sessao(model, key, script, o, ev = {}) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(process.env.GEMINI_LIVE_WS || WS_URL, { headers: { 'x-goog-api-key': key } });
     const partes = [];
@@ -86,10 +83,10 @@ function sessao(model, key, script, o) {
     let transcricao = '';
     let tokens = 0;
     let fim = false;
-    const acaba = (err, val) => {
+    const acaba = (err) => {
       if (fim) return; fim = true; clearTimeout(timer);
       try { ws.close(); } catch { /* já fechou */ }
-      err ? reject(err) : resolve(val);
+      err ? reject(err) : resolve({ pcm: Buffer.concat(partes), rate, transcricao, tokens });
     };
     const timer = setTimeout(() => acaba(Object.assign(new Error('demorou demais'), { tipo: 'tempo' })), TEMPO_MAX);
     ws.on('open', () => {
@@ -98,7 +95,7 @@ function sessao(model, key, script, o) {
           model: `models/${model}`,
           generationConfig: {
             responseModalities: ['AUDIO'],
-            temperature: 0.4,
+            temperature: 0.3,
             speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voz(o.persona) } } },
           },
           systemInstruction: { parts: [{ text: instrucoes(o) }] },
@@ -110,11 +107,10 @@ function sessao(model, key, script, o) {
       let m;
       try { m = JSON.parse(raw.toString()); } catch { return; }
       if (m.setupComplete) {
-        const texto = `SCRIPT (read aloud exactly, nothing else):\n${script}`;
         if (/^gemini-2\./.test(model)) {
-          ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: texto }] }], turnComplete: true } }));
+          ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: script }] }], turnComplete: true } }));
         } else {
-          ws.send(JSON.stringify({ realtimeInput: { text: texto } }));
+          ws.send(JSON.stringify({ realtimeInput: { text: script } }));
         }
         return;
       }
@@ -126,11 +122,16 @@ function sessao(model, key, script, o) {
         if (d?.data && /^audio\/pcm/.test(d.mimeType || 'audio/pcm')) {
           const r = /rate=(\d+)/.exec(d.mimeType || '');
           if (r) rate = Number(r[1]);
-          partes.push(Buffer.from(d.data, 'base64'));
+          const buf = Buffer.from(d.data, 'base64');
+          partes.push(buf);
+          if (ev.audio?.(buf, rate) === 'parar') return acaba();
         }
       }
-      if (sc.outputTranscription?.text) transcricao += sc.outputTranscription.text;
-      if (sc.turnComplete) acaba(null, { pcm: Buffer.concat(partes), rate, transcricao, tokens });
+      if (sc.outputTranscription?.text) {
+        transcricao += sc.outputTranscription.text;
+        if (ev.texto?.(transcricao) === 'parar') return acaba();
+      }
+      if (sc.turnComplete) acaba();
     });
     ws.on('close', (code, motivo) => {
       const txt = motivo?.toString() || '';
@@ -140,40 +141,124 @@ function sessao(model, key, script, o) {
   });
 }
 
-/** Devolve { audio: Buffer WAV, mime, model, tokens } ou lança httpError (429 com .cota quando é limite). */
+/** Começo da transcrição bate com o começo do roteiro? (null = ainda não dá para dizer) */
+function comecoBate(transcricao, script) {
+  const t = normaliza(transcricao, 'pt').split(' ').filter(Boolean);
+  if (t.length < 2) return null;
+  const s = normaliza(script, 'pt').split(' ').filter(Boolean);
+  const n = Math.min(t.length, s.length, 8);
+  return semelhanca(t.slice(0, n).join(' '), s.slice(0, n).join(' '), 'pt') >= 0.5;
+}
+
+function trataErro(e, model, estado) {
+  estado.ultimo = `${model}: ${e.message}`.slice(0, 300);
+  console.warn('live', estado.ultimo);
+  if (/quota|exceed|exhaust|rate limit|429/i.test(e.motivo || e.message)) { estado.cota = true; return; }
+  if (/not found|not supported|unsupported|invalid|1007|1008|404/i.test(e.motivo || e.message)) ruins.set(model, Date.now() + 30 * 60_000);
+  if (/api key|permission|unauthori/i.test(e.motivo || '')) throw httpError(502, 'A chave do Gemini foi recusada na API Live.');
+}
+
+function falhaFinal(estado) {
+  if (estado.cota) { const e = httpError(429, 'Limite da API Live do Gemini atingido.'); e.cota = 'minuto'; return e; }
+  return httpError(502, `Gemini Live falhou (${estado.ultimo.slice(0, 200)})`);
+}
+
+export function roteiro(segments) {
+  return segments.map((s) => limpa(s.texto)).filter(Boolean).join('\n');
+}
+
+/**
+ * Fala em streaming: assim que o começo da transcrição confirma que ele está lendo o roteiro,
+ * manda o áudio PCM para o navegador aos pedaços (toca em ~1 s em vez de esperar a fala inteira).
+ * Devolve { model, tokens } se mandou o áudio, ou lança erro ANTES de mandar qualquer coisa
+ * (aí o chamador usa o Gemini TTS / Azure).
+ */
+export async function liveStream(segments, opts, res, headersExtras = {}) {
+  const key = geminiKey();
+  if (!key) throw httpError(501, 'GEMINI_API_KEY não configurada.');
+  const script = roteiro(segments);
+  if (!script) throw httpError(400, 'Texto vazio.');
+  const inicio = Date.now();
+  const estado = { cota: false, ultimo: '' };
+  const limiteTexto = normaliza(script, 'pt').length * 1.5 + 20;
+  for (const model of await modelos(key)) {
+    if ((ruins.get(model) || 0) > Date.now()) continue;
+    if (Date.now() - inicio > 5_000) break;
+    let tocando = false;
+    let rejeitou = false;
+    let espera = [];
+    let esperaSeg = 0;
+    const comeca = (rate) => {
+      tocando = true;
+      res.setHeader('Content-Type', `audio/pcm;rate=${rate}`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-TTS-Provider', `gemini-live:${model}`);
+      for (const [k, v] of Object.entries(headersExtras)) if (v) res.setHeader(k, v);
+      res.status(200);
+      for (const b of espera) res.write(b);
+      espera = [];
+    };
+    try {
+      const r = await sessao(model, key, script, opts, {
+        audio(buf, rate) {
+          if (tocando) { res.write(buf); return; }
+          espera.push(buf);
+          esperaSeg += buf.length / 2 / rate;
+          if (esperaSeg > 1.0) comeca(rate); // sem transcrição ainda: não segura mais que 1 s
+        },
+        texto(t) {
+          if (!tocando) {
+            const ok = comecoBate(t, script);
+            if (ok === false) { rejeitou = true; return 'parar'; }
+            if (ok) comeca(24000);
+          } else if (normaliza(t, 'pt').length > limiteTexto) return 'parar'; // começou a falar de mais: corta
+        },
+      });
+      if (rejeitou) {
+        estado.ultimo = `${model}: não leu o texto (${r.transcricao.slice(0, 60)})`;
+        console.warn('live', estado.ultimo);
+        continue;
+      }
+      if (!tocando) {
+        // fala curta: terminou antes de dar para conferir o começo; confere inteira
+        const sim = r.transcricao ? semelhanca(r.transcricao, script, 'pt') : 1;
+        if (!r.pcm.length || sim < 0.6) { estado.ultimo = `${model}: não leu o texto`; continue; }
+        espera = [r.pcm];
+        comeca(r.rate);
+      }
+      res.end();
+      return { model, tokens: r.tokens };
+    } catch (e) {
+      if (tocando) { res.end(); return { model, tokens: 0, cortou: true }; }
+      trataErro(e, model, estado);
+    }
+  }
+  throw falhaFinal(estado);
+}
+
+/** Fala inteira (sem streaming). Devolve { audio: Buffer WAV, mime, model, tokens } ou lança httpError. */
 export async function liveSpeech(segments, opts) {
   const key = geminiKey();
   if (!key) throw httpError(501, 'GEMINI_API_KEY não configurada.');
-  const script = segments.map((s) => limpa(s.texto)).filter(Boolean).join('\n');
+  const script = roteiro(segments);
   if (!script) throw httpError(400, 'Texto vazio.');
   const inicio = Date.now();
-  let cota = false;
-  let ultimo = '';
+  const estado = { cota: false, ultimo: '' };
   for (const model of await modelos(key)) {
     if ((ruins.get(model) || 0) > Date.now()) continue;
-    if (Date.now() - inicio > 6_000) break; // deixa tempo para o Gemini TTS / Azure
+    if (Date.now() - inicio > 6_000) break;
     try {
       const r = await sessao(model, key, script, opts);
       const seg = r.pcm.length / 2 / r.rate;
       const sim = r.transcricao ? semelhanca(r.transcricao, script, 'pt') : null;
       const porChar = seg / script.length;
-      // Confere se leu o roteiro: pela transcrição do áudio ou, sem ela, pela duração.
       const sobra = r.transcricao ? normaliza(r.transcricao, 'pt').length / Math.max(1, normaliza(script, 'pt').length) : 1;
       const leu = seg > 0.4 && porChar < 0.25 && (sim === null ? porChar > 0.03 : sim >= 0.6 && sobra < 1.4);
-      if (!leu) {
-        ultimo = `${model}: não leu o texto (${sim === null ? `${seg.toFixed(1)} s` : Math.round(sim * 100) + '%'})`;
-        console.warn('live', ultimo, '| ouviu:', r.transcricao.slice(0, 200));
-        continue;
-      }
-      return { audio: wav(r.pcm, r.rate), mime: 'audio/wav', model, tokens: r.tokens, semelhanca: sim };
+      if (!leu) { estado.ultimo = `${model}: não leu o texto`; console.warn('live', estado.ultimo, r.transcricao.slice(0, 200)); continue; }
+      return { audio: wav(r.pcm, r.rate), mime: 'audio/wav', model, tokens: r.tokens };
     } catch (e) {
-      ultimo = `${model}: ${e.message}`.slice(0, 300);
-      console.warn('live', ultimo);
-      if (/quota|exceed|exhaust|rate limit|429/i.test(e.motivo || e.message)) { cota = true; continue; }
-      if (/not found|not supported|unsupported|invalid|1007|1008|404/i.test(e.motivo || e.message)) ruins.set(model, Date.now() + 30 * 60_000);
-      if (/api key|permission|unauthori|1008.*key/i.test(e.motivo || '')) throw httpError(502, 'A chave do Gemini foi recusada na API Live.');
+      trataErro(e, model, estado);
     }
   }
-  if (cota) { const e = httpError(429, 'Limite da API Live do Gemini atingido.'); e.cota = 'minuto'; throw e; }
-  throw httpError(502, `Gemini Live falhou (${ultimo.slice(0, 200)})`);
+  throw falhaFinal(estado);
 }
