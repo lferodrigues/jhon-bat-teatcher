@@ -640,3 +640,12 @@ body.thinking .bat-halo::before {
 .adm-del { background: rgba(239, 68, 68, .15); border: 1px solid rgba(239, 68, 68, .5); color: #fca5a5; box-shadow: none; white-space: nowrap; }
 .adm-del.confirma { background: #dc2626; color: #fff; }
 .adm-nota { font-size: .8rem; margin: 10px 0 0; }
+
+/* IA falhou: recarregar */
+.recarrega { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: rgba(8, 6, 20, .72); backdrop-filter: blur(4px); }
+.recarrega-card { background: #1d1838; border: 1px solid rgba(255, 255, 255, .12); border-radius: 20px; padding: 28px 24px; text-align: center; max-width: 320px; margin: 16px; color: #fff; box-shadow: 0 20px 60px rgba(0, 0, 0, .5); }
+.recarrega-bat { font-size: 44px; animation: recarregaBat 1.2s ease-in-out infinite; }
+.recarrega-card p { margin: 10px 0 18px; font-size: 17px; }
+.recarrega-card .btn { width: 100%; }
+.recarrega-card small { display: block; margin-top: 12px; opacity: .75; }
+@keyframes recarregaBat { 50% { transform: translateY(-6px) rotate(-6deg); } }
