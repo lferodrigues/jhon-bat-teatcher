@@ -718,6 +718,7 @@ function liveSpeaker() {
   const id = ++call.speechId;
   const spoken = [];
   const buffered = [];
+  const segura = [];
   let chain = Promise.resolve();
   let started = false;
   return {
@@ -738,10 +739,16 @@ function liveSpeaker() {
       }
       // Voz na nuvem: junta a fala inteira e pede o áudio uma vez só (gasta metade da cota).
       if (google) { buffered.push(f); return; }
+      // Voz local: a frase no idioma espera a explicação em português (ela sempre fecha o turno).
+      if (f.idioma === 'alvo') { segura.push(f); return; }
       chain = chain.then(() => (id === call.speechId ? speakAll([f], false) : null)).catch(() => {});
     },
     count: () => spoken.length,
-    async finish() {
+    async finish(finais) {
+      // Ordem final do servidor (explicação primeiro, frase por último).
+      if (finais?.length && buffered.length) buffered.splice(0, buffered.length, ...finais);
+      if (finais?.length) state.lastSegments = finais.slice();
+      if (segura.length && !state.muted && id === call.speechId) chain = chain.then(() => (id === call.speechId ? speakAll(segura.splice(0), false) : null)).catch(() => {});
       if (buffered.length && !state.muted && id === call.speechId) chain = chain.then(() => (id === call.speechId ? speakAll(buffered.splice(0), false) : null)).catch(() => {});
       await chain;
       afterSpeech(id);
@@ -822,8 +829,8 @@ async function send(message) {
           nextMessage = '__INICIAR__';
         }
       }
-      if (nextMessage) await live.finish(); // termina de falar antes de começar a aula
-      else live.finish();
+      if (nextMessage) await live.finish(data.falas); // termina de falar antes de começar a aula
+      else live.finish(data.falas);
       return;
     }
 
@@ -850,7 +857,7 @@ async function send(message) {
       updateHeader();
       const salvar = { ...p }; delete salvar.teste;
       saveProgress(state.user.uid, state.lang, salvar).catch(() => {});
-      if (nextMessage) await live.finish(); else live.finish();
+      if (nextMessage) await live.finish(data.falas); else live.finish(data.falas);
       return;
     }
 
@@ -869,7 +876,7 @@ async function send(message) {
     state.progress[state.lang] = p;
     updateHeader();
     saveProgress(state.user.uid, state.lang, p).catch((e) => toast('Não consegui salvar o progresso: ' + authErrorPt(e)));
-    live.finish(); // fala sem travar o aluno: ele pode responder a qualquer momento
+    live.finish(data.falas); // fala sem travar o aluno: ele pode responder a qualquer momento
   } catch (err) {
     typing.remove();
     pensando(false);
