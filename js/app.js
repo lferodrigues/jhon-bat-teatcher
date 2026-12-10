@@ -508,16 +508,17 @@ function afterSpeech(id) {
 // Resposta livre (entrevista, perguntas sobre você): ouve várias frases e espera uma pausa longa.
 // Repetir a frase do cartão continua rápido: entrega assim que a frase fecha.
 function respostaLivre() {
-  if (state.mode === 'entrevista') return true;
+  if (state.mode === 'entrevista' || state.perguntando) return true;
   const cartao = !!state.lastPhrase && !$('#phrase-card').classList.contains('hidden');
   return !cartao || !/REPET/i.test(call.tip || '');
 }
 
 // Reconhecimento do próprio navegador: o texto sai na hora, sem enviar áudio.
 function startWebSpeech(auto) {
-  const naAula = (state.mode === 'aula' || state.mode === 'teste') && !!state.lastPhrase && !$('#phrase-card').classList.contains('hidden');
+  // ✋ Pergunta: ouve em português, sem pressa, e não compara com a frase do cartão.
+  const naAula = !state.perguntando && (state.mode === 'aula' || state.mode === 'teste') && !!state.lastPhrase && !$('#phrase-card').classList.contains('hidden');
   const lang = naAula ? LANGUAGES[state.lang].voz : 'pt-BR';
-  const phrase = $('#pc-alvo').dataset.text || '';
+  const phrase = state.perguntando ? '' : $('#pc-alvo').dataset.text || '';
   try {
     listener.start(lang, {
       longo: respostaLivre(),
@@ -532,7 +533,7 @@ function startWebSpeech(auto) {
         setStatus(respostaLivre() ? 'Ouvindo... pode continuar, toque no ■ quando terminar' : 'Ouvindo você... 👂');
       },
       onFinal: (t) => { call.listening = false; setMicState('wait'); send(t); },
-      onNoSpeech: () => { call.listening = false; setMicState('closed'); setStatus('Toque no 🎤 quando quiser falar'); },
+      onNoSpeech: () => { state.perguntando = false; $('#btn-pergunta').classList.remove('on'); call.listening = false; setMicState('closed'); setStatus('Toque no 🎤 quando quiser falar'); },
       onError: (err) => {
         call.listening = false;
         console.warn('Reconhecimento do navegador falhou:', err);
@@ -831,6 +832,9 @@ async function send(message) {
   state.busy = true;
   setComposer(false);
   const isSystem = message.startsWith('__');
+  const pergunta = !isSystem && !!state.perguntando;
+  state.perguntando = false;
+  $('#btn-pergunta')?.classList.remove('on');
   if (isListening()) stopListeningNow();
   if (!isSystem) addBubble('me', esc(message));
   const typing = addBubble('typing', `${teacherName()} está pensando... 🦇`);
@@ -866,6 +870,7 @@ async function send(message) {
         interesses: p.interesses || null,
         fraseAlvo: entrevista || isSystem ? '' : ultimaFraseAlvo(state.mode === 'teste' ? (p.teste?.hist || []) : p.recentes),
         message,
+        pergunta,
         stream: true,
       }),
     });
@@ -1062,6 +1067,15 @@ applyLegendaButton();
 // Repetir / devagar: lê só a frase do cartão (é ela que o aluno precisa imitar).
 const phraseOnly = () => (state.lastPhrase ? [{ idioma: 'alvo', texto: state.lastPhrase }] : state.lastSegments);
 $('#btn-repeat').addEventListener('click', () => phraseOnly().length && speak(phraseOnly()));
+// ✋ Perguntar: interrompe o professor e abre o microfone em português para uma pergunta livre.
+$('#btn-pergunta').addEventListener('click', () => {
+  if (state.busy) return;
+  if (isListening()) { listener.abort(); if (recorder.recording) recorder.stop(); call.listening = false; }
+  state.perguntando = true;
+  $('#btn-pergunta').classList.add('on');
+  setHeadline('PERGUNTA AÍ', 'tip');
+  startListening(false);
+});
 $('#btn-slow').addEventListener('click', () => phraseOnly().length && speak(phraseOnly(), true));
 $('#btn-mute').addEventListener('click', () => {
   state.muted = !state.muted;

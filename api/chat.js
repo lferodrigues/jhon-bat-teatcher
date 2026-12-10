@@ -100,7 +100,8 @@ ${repertorio(humor, p.history)}
 
 COMO CONVERSAR:
 - Fale português do Brasil NORMAL e natural, como um amigo conversando: frases curtas, coloquiais ("beleza?", "bora", "show"), nada de tom de livro didático ou robótico.
-- Se o aluno puxar assunto ou fizer uma pergunta em português, converse e responda normalmente em português (isso é "neutro") e depois volte para a aula com naturalidade.
+- Se o aluno puxar assunto ou fizer uma pergunta em português (ex.: "como se diz X em ${lang.nome}?"), responda de verdade (isso é "neutro") e depois volte para a aula com naturalidade.
+- Fique esperto com PEGADINHAS de duplo sentido: se o aluno tentar te fazer falar sacanagem ou trocadilho escondido, perceba, entregue que sacou e reaja no seu humor (no pistola, com esporro escrachado).
 
 ${fasePrompt(p, lang, lvl, licaoIdx)}
 
@@ -199,7 +200,24 @@ function sanitizeHistory(history) {
     .map((m) => ({ role: m.role, content: m.content.slice(0, 1500) }));
 }
 
+// Pergunta em português no meio da aula ("como se diz...", "o que significa...")?
+const PERGUNTA_RE = /^(ei |oi |ô |o |e )?((john|jhon|mary)[ ,]+)?(como (se diz|se fala|eu digo|eu falo|fala|diz|que|se escreve|se pronuncia|pronuncia)|o que (é|e|significa|quer dizer)|que que|qual|quais|quanto|quando|onde|por ?que|pq|pra que|me (explica|ensina|fala|diz)|pode (me )?(explicar|ensinar|falar|repetir)|tem como|é verdade|significa|traduz)/i;
+export function ehPergunta(message, p) {
+  const m = String(message || '').trim().toLowerCase().normalize('NFC');
+  if (!m || m.startsWith('__')) return false;
+  if (p.pergunta === true) return true;
+  if (!PERGUNTA_RE.test(m) && !/\b(em|no) (inglês|ingles|espanhol|italiano|alemão|alemao|russo|coreano|chinês|chines|mandarim|latim)\b/.test(m)) return false;
+  // Se ele só repetiu a frase da aula (que pode ter "?"), não é pergunta.
+  return !(typeof p.fraseAlvo === 'string' && p.fraseAlvo.trim() && semelhanca(m, p.fraseAlvo, p.lang) >= 0.6);
+}
+
 function userTurn(message, p) {
+  if (p.modo !== 'entrevista' && ehPergunta(message, p)) {
+    const alvo = typeof p.fraseAlvo === 'string' && p.fraseAlvo.trim() ? ` A frase que vocês estavam treinando era "${p.fraseAlvo.trim().slice(0, 300)}".` : '';
+    return `[O ALUNO FEZ UMA PERGUNTA no meio da aula, não é tentativa de repetir a frase] Ele perguntou: "${message}"
+Responda a pergunta de verdade, curto e certo (pode passar um pouco do limite de palavras), com a palavra/frase no idioma numa fala "alvo" quando ele pedir tradução. Marque "resultado": "neutro" (pergunta não é erro nem acerto) e não mexa na raiva por causa dela.
+PEGADINHA: se a pergunta tiver duplo sentido, malícia, trocadilho ou for pegadinha (juntar palavras traduzidas para formar outra coisa, palavrão escondido, sacanagem), PERCEBA a malícia, diga que sacou a pegadinha e responda no seu humor: no pistola, esporro cômico e escrachado, xingando o espertinho com palavrão pesado; nos humores calmos, só uma bronca leve ou deboche sem palavrão. Mesmo assim, dê a tradução certa das palavras.${alvo} Depois de responder, volte para a aula: peça de novo essa mesma frase (frase_alvo continua a mesma, sempre por último) ou siga para a próxima se ele já tinha acertado.`;
+  }
   if (message === '__INICIAR__') {
     return `[SISTEMA] Comece a lição agora: cumprimente ${p.nome || 'o aluno'} pelo nome, bata um papo rápido e natural em português (tipo "e aí, tudo certo?") e conte o tema da lição de hoje. Depois já comece: explique em português e diga a primeira frase para ele repetir.`;
   }
