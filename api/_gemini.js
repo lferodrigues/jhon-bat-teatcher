@@ -28,7 +28,7 @@ export function voz(persona) {
 }
 
 export function humorStyle(raiva) {
-  if (raiva >= 80) return 'Now he is furious and exasperated: loud, sharp, scolding, but still understandable.';
+  if (raiva >= 80) return 'Now he is FURIOUS, screaming with real rage and hatred: very loud, harsh, fast and explosive, like someone losing his temper (UPPERCASE words are shouted), but still understandable.';
   if (raiva >= 50) return 'He is getting impatient and a bit annoyed, sighing, sarcastic.';
   return 'Warm, friendly, patient and encouraging, with a light smile in the voice.';
 }
@@ -36,7 +36,8 @@ export function humorStyle(raiva) {
 /** Monta o texto (com pausas) e um estilo para cada trecho. */
 export function montaFala(segments, { lang, raiva, slow }) {
   const nome = NOMES[lang] || 'the target language';
-  const ptStyle = `A Brazilian language teacher on a relaxed voice call, speaking natural Brazilian Portuguese (pt-BR). Calm, fluid, conversational pace, never rushed, with natural breathing pauses. ${humorStyle(raiva)}`;
+  const grita = segments.some((s) => /!!/.test(s.texto || '') || (String(s.texto || '').replace(/[^A-Za-zÀ-ÿ]/g, '').length > 12 && String(s.texto || '').replace(/[^A-ZÀ-Þ]/g, '').length / String(s.texto || '').replace(/[^A-Za-zÀ-ÿ]/g, '').length > 0.35));
+  const ptStyle = `A Brazilian language teacher on a voice call, speaking natural Brazilian Portuguese (pt-BR). ${grita ? humorStyle(100) : `Calm, fluid, conversational pace, never rushed, with natural breathing pauses. ${humorStyle(raiva)}`}`;
   const alvoStyle = slow
     ? `Say this ${nome} phrase very slowly and clearly, with native ${nome} pronunciation, like a teacher modeling it word by word for a student to repeat.`
     : `Say this ${nome} phrase slowly and clearly with native ${nome} pronunciation, like a teacher modeling it for a student to repeat.`;
