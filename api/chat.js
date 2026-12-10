@@ -212,13 +212,39 @@ export function ehPergunta(message, p) {
   return !(typeof p.fraseAlvo === 'string' && p.fraseAlvo.trim() && semelhanca(m, p.fraseAlvo, p.lang) >= 0.6);
 }
 
+// Pegadinhas clássicas de tradução: as palavras traduzidas, lidas juntas, soam como sacanagem em português.
+// Vale também quando o aluno já fala a "resposta" em inglês (o reconhecimento de voz escreve "fishbowl cat").
+const PEGADINHAS = [
+  /peixe\W+(e\W+)?bola\W+(e\W+)?gato/i,
+  /\bfish\W*b(a|o)w?ll?s?\W*(e\W+|and\W+)?cats?\b/i,
+  /\bfishbowl\W*cats?\b/i,
+  /\bfiche?\W*b[oó]l\W*c[aá]t/i,
+];
+export function pegadinhaConhecida(message) {
+  return PEGADINHAS.some((re) => re.test(String(message || '')));
+}
+// "como se diz X, Y e Z" com várias palavras soltas: cara de trocadilho de som.
+function listaSuspeita(message) {
+  const m = String(message || '').toLowerCase();
+  const k = m.search(/como se (diz|fala)|tradu[zç]/);
+  if (k < 0) return false;
+  const resto = m.slice(k).replace(/em (inglês|ingles|espanhol|italiano|alemão|alemao|russo|coreano|chinês|chines|latim).*/, '');
+  return resto.split(/,|\se\s/).filter((x) => x.trim()).length >= 3;
+}
+
 function userTurn(message, p) {
-  if (p.modo !== 'entrevista' && ehPergunta(message, p)) {
+  if (p.modo !== 'entrevista' && pegadinhaConhecida(message)) p._pegadinha = true;
+  if (p.modo !== 'entrevista' && (p._pegadinha || ehPergunta(message, p))) {
+    const aviso = p._pegadinha
+      ? `\n[ATENÇÃO: ISTO É UMA PEGADINHA CONHECIDA, com certeza. "peixe, bola, gato" = "fish, ball, cat": falado junto, soa como sacanagem em português. Marque "pegadinha": true e siga a regra de PEGADINHA abaixo.]`
+      : listaSuspeita(message)
+        ? `\n[SUSPEITA DE PEGADINHA: ele pediu várias palavras soltas. Traduza cada uma mentalmente e LEIA AS TRADUÇÕES JUNTAS EM VOZ ALTA, do jeito que um brasileiro pronunciaria: se o som formar palavrão, parte do corpo ou sacanagem em português, É PEGADINHA.]`
+        : '';
     const alvo = typeof p.fraseAlvo === 'string' && p.fraseAlvo.trim() ? ` A frase que vocês estavam treinando era "${p.fraseAlvo.trim().slice(0, 300)}".` : '';
-    return `[O ALUNO FEZ UMA PERGUNTA no meio da aula, não é tentativa de repetir a frase] Ele perguntou: "${message}"
+    return `[O ALUNO FEZ UMA PERGUNTA no meio da aula, não é tentativa de repetir a frase] Ele perguntou: "${message}"${aviso}
 Marque "resultado": "neutro" (pergunta não é erro nem acerto). Inclua no JSON o campo extra "pegadinha": true | false.
 Pergunta normal: responda curto e certo (pode passar um pouco do limite de palavras), com a palavra/frase no idioma numa fala "alvo" quando ele pedir tradução, sem mexer na raiva.
-PEGADINHA: se a pergunta tiver duplo sentido, malícia, trocadilho ou for pegadinha (juntar palavras traduzidas para formar outra coisa, palavrão escondido, sacanagem), marque "pegadinha": true e NÃO RESPONDA a pergunta: nada de tradução, nada de explicação. Em vez disso, mostre que sacou a malícia e ${Number(p.humor) === 5
+PEGADINHA: se a pergunta tiver duplo sentido, malícia, trocadilho ou for pegadinha (as palavras traduzidas, lidas juntas, SOAM como palavrão ou sacanagem em português; palavrão escondido; sacanagem), marque "pegadinha": true e NÃO RESPONDA a pergunta: nada de tradução, nada de explicação. Em vez disso, mostre que sacou a malícia e ${Number(p.humor) === 5
     ? 'PERCA A CABEÇA: esporro de fúria total, escandaloso, em MAIÚSCULAS, com TODOS os palavrões pesados que couberem (vai pra puta que pariu, vai se foder, caralho, porra, seu arrombado, filho da puta, vai tomar no cu, desgraçado...), por extenso, sem dó e sem pedir desculpa, xingando o espertinho que acha que vai te fazer de palhaço. É comédia entre adultos: pode passar do limite de palavras (umas 3 ou 4 falas). Raiva vai ao máximo e "expressao": "furioso".'
     : Number(p.humor) === 4
       ? 'dê uma bronca brava e sarcástica, com xingamentos moderados ("puta merda", "ô criatura"), raiva lá em cima e "expressao": "furioso".'
@@ -380,11 +406,11 @@ function normalize(raw, p) {
       .map((f) => ({ idioma: f.idioma === 'alvo' ? 'alvo' : 'pt', texto: f.texto.trim() })), out.frase_alvo),
     correcao: typeof out.correcao === 'string' ? out.correcao : '',
     resultado: ['acerto', 'erro', 'parcial', 'neutro'].includes(out.resultado) ? out.resultado : 'neutro',
-    raiva: Math.max(0, Math.min(max, Number(out.raiva) || 0)),
+    raiva: p._pegadinha && Number(p.humor) >= 4 ? max : Math.max(0, Math.min(max, Number(out.raiva) || 0)),
     expressao: typeof out.expressao === 'string' ? out.expressao : 'sereno',
     licao_concluida: p.modo === 'teste' ? false : out.licao_concluida === true,
     teste_concluido: p.modo === 'teste' && (out.teste_concluido === true || (p.testeN | 0) >= TESTE_TOTAL),
-    pegadinha: out.pegadinha === true,
+    pegadinha: out.pegadinha === true || p._pegadinha === true,
     frase_alvo: typeof out.frase_alvo === 'string' ? out.frase_alvo.trim().slice(0, 300) : '',
     chamada: typeof out.chamada === 'string' ? out.chamada.trim().slice(0, 40) : '',
     destaque: out.destaque && typeof out.destaque.trecho === 'string' && out.destaque.trecho.trim()
