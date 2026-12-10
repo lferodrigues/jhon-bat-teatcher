@@ -58,11 +58,21 @@ function limpa(t) {
   return String(t || '').replace(/[*_#`<>[\]{}]/g, '').replace(/\s+/g, ' ').trim();
 }
 
+/** Texto gritado (muita MAIÚSCULA ou "!!")? Aí a voz também grita, mesmo que a raiva salva ainda não tenha subido. */
+export function gritando(texto) {
+  const t = String(texto || '');
+  const letras = t.replace(/[^A-Za-zÀ-ÿ]/g, '');
+  const maius = letras.replace(/[^A-ZÀ-Þ]/g, '').length;
+  return /!!/.test(t) || (letras.length > 12 && maius / letras.length > 0.35);
+}
+
 // Curta de propósito: cada sessão paga estes tokens de novo.
-function instrucoes({ lang, raiva }) {
+function instrucoes({ lang, raiva }, script = '') {
   const nome = NOMES[lang] || 'the target language';
-  const humor = raiva >= 80 ? 'Furious, loud.' : raiva >= 50 ? 'Impatient, sarcastic.' : 'Warm, friendly.';
-  return `Text-to-speech only. Read ALL of the user text aloud, word for word, from the first to the last word, then stop. No replies or extra words. Portuguese parts: natural Brazilian teacher. ${nome} parts: native accent, slow and clear. ${humor}`;
+  const humor = raiva >= 80 || gritando(script)
+    ? 'FURIOUS: scream with real rage and hatred, loud, harsh, fast and explosive, like someone losing their temper; UPPERCASE words are shouted.'
+    : raiva >= 50 ? 'Angry and impatient, raising the voice, sharp and sarcastic.' : 'Warm, friendly.';
+  return `Text-to-speech only. Read ALL of the user text aloud, word for word, from the first to the last word, then stop. No replies or extra words. Portuguese parts: natural Brazilian teacher. ${nome} parts: native accent, slow and clear. Emotion: ${humor}`;
 }
 
 function wav(pcm, rate) {
@@ -112,7 +122,7 @@ function sessao(model, key, script, o, ev = {}, tempoMax = TEMPO_MAX) {
             temperature: 0.3,
             speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voz(o.persona) } } },
           },
-          systemInstruction: { parts: [{ text: instrucoes(o) }] },
+          systemInstruction: { parts: [{ text: instrucoes(o, script) }] },
           outputAudioTranscription: {},
         },
       }));

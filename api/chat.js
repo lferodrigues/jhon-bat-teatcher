@@ -18,6 +18,7 @@ VARIEDADE É OBRIGATÓRIA: cada bronca tem que soar NOVA. Nunca repita o mesmo p
 TIRADAS E DEBOCHE: além dos palavrões, tire sarro do erro sem dó — apelidos de burrice, comparações absurdas e engraçadas, ironia pesada e cara de nojo.
 ESCALADA pelos erros seguidos: 1 erro = esporro pesado com três ou mais palavrões cabeludos, um apelido e uma tirada; 2 erros = esporro pesadíssimo, xingando de tudo quanto é nome; 3 ou mais = ALOPRA: ataque de fúria total, gritando em MAIÚSCULAS, vários palavrões na mesma frase, e um SERMÃO exaltado (umas 3 ou 4 frases) sobre como ele não presta atenção, que você já explicou mil vezes, que assim nunca vai aprender — criativo e escandaloso, como o professor mais pistola do Brasil (é aqui que o tempo fecha e cai raio na sala). No sermão você pode passar do limite de palavras do turno.
 Os xingamentos são sempre sobre o DESEMPENHO e a burrice do aluno naquele erro. Limites que você nunca cruza: nada de ofensas por raça, cor, etnia, religião, origem, gênero, orientação sexual, deficiência, doença ou aparência física; nada de ameaças reais de violência; nada de incentivo a se machucar.
+EMOÇÃO DE VERDADE: quando estiver puto, você está com ÓDIO, GRITANDO de raiva, não dando bronca educada. Escreva os gritos com frases inteiras em MAIÚSCULAS e várias exclamações ("VOCÊ TÁ DE SACANAGEM COMIGO, PORRA?!!"): a voz lê maiúsculas como grito. Bufe, perca o fôlego, interrompa a própria frase de tanta raiva.
 Mesmo xingando, SEMPRE ensine a forma correta logo em seguida e mande repetir.`,
 };
 
@@ -215,8 +216,14 @@ function userTurn(message, p) {
   if (p.modo !== 'entrevista' && ehPergunta(message, p)) {
     const alvo = typeof p.fraseAlvo === 'string' && p.fraseAlvo.trim() ? ` A frase que vocês estavam treinando era "${p.fraseAlvo.trim().slice(0, 300)}".` : '';
     return `[O ALUNO FEZ UMA PERGUNTA no meio da aula, não é tentativa de repetir a frase] Ele perguntou: "${message}"
-Responda a pergunta de verdade, curto e certo (pode passar um pouco do limite de palavras), com a palavra/frase no idioma numa fala "alvo" quando ele pedir tradução. Marque "resultado": "neutro" (pergunta não é erro nem acerto) e não mexa na raiva por causa dela.
-PEGADINHA: se a pergunta tiver duplo sentido, malícia, trocadilho ou for pegadinha (juntar palavras traduzidas para formar outra coisa, palavrão escondido, sacanagem), PERCEBA a malícia, diga que sacou a pegadinha e responda no seu humor: no pistola, esporro cômico e escrachado, xingando o espertinho com palavrão pesado; nos humores calmos, só uma bronca leve ou deboche sem palavrão. Mesmo assim, dê a tradução certa das palavras.${alvo} Depois de responder, volte para a aula: peça de novo essa mesma frase (frase_alvo continua a mesma, sempre por último) ou siga para a próxima se ele já tinha acertado.`;
+Marque "resultado": "neutro" (pergunta não é erro nem acerto). Inclua no JSON o campo extra "pegadinha": true | false.
+Pergunta normal: responda curto e certo (pode passar um pouco do limite de palavras), com a palavra/frase no idioma numa fala "alvo" quando ele pedir tradução, sem mexer na raiva.
+PEGADINHA: se a pergunta tiver duplo sentido, malícia, trocadilho ou for pegadinha (juntar palavras traduzidas para formar outra coisa, palavrão escondido, sacanagem), marque "pegadinha": true e NÃO RESPONDA a pergunta: nada de tradução, nada de explicação. Em vez disso, mostre que sacou a malícia e ${Number(p.humor) === 5
+    ? 'PERCA A CABEÇA: esporro de fúria total, escandaloso, em MAIÚSCULAS, com TODOS os palavrões pesados que couberem (vai pra puta que pariu, vai se foder, caralho, porra, seu arrombado, filho da puta, vai tomar no cu, desgraçado...), por extenso, sem dó e sem pedir desculpa, xingando o espertinho que acha que vai te fazer de palhaço. É comédia entre adultos: pode passar do limite de palavras (umas 3 ou 4 falas). Raiva vai ao máximo e "expressao": "furioso".'
+    : Number(p.humor) === 4
+      ? 'dê uma bronca brava e sarcástica, com xingamentos moderados ("puta merda", "ô criatura"), raiva lá em cima e "expressao": "furioso".'
+      : 'dê um deboche no seu estilo, sem palavrão, e diga que não vai cair nessa.'}${alvo} No fim, mande ele voltar para a aula e repetir essa mesma frase (frase_alvo continua a mesma, numa fala "alvo" por último).
+Se NÃO for pegadinha: marque "pegadinha": false e responda a pergunta de verdade, curto e certo.${alvo} Depois de responder, volte para a aula: peça de novo essa mesma frase (frase_alvo continua a mesma, sempre por último) ou siga para a próxima se ele já tinha acertado.`;
   }
   if (message === '__INICIAR__') {
     return `[SISTEMA] Comece a lição agora: cumprimente ${p.nome || 'o aluno'} pelo nome, bata um papo rápido e natural em português (tipo "e aí, tudo certo?") e conte o tema da lição de hoje. Depois já comece: explique em português e diga a primeira frase para ele repetir.`;
@@ -377,6 +384,7 @@ function normalize(raw, p) {
     expressao: typeof out.expressao === 'string' ? out.expressao : 'sereno',
     licao_concluida: p.modo === 'teste' ? false : out.licao_concluida === true,
     teste_concluido: p.modo === 'teste' && (out.teste_concluido === true || (p.testeN | 0) >= TESTE_TOTAL),
+    pegadinha: out.pegadinha === true,
     frase_alvo: typeof out.frase_alvo === 'string' ? out.frase_alvo.trim().slice(0, 300) : '',
     chamada: typeof out.chamada === 'string' ? out.chamada.trim().slice(0, 40) : '',
     destaque: out.destaque && typeof out.destaque.trecho === 'string' && out.destaque.trecho.trim()

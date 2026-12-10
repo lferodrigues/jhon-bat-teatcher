@@ -3,7 +3,7 @@ import {
   hojeKey, loadUsoHoje, saveUsoHoje, marcaOnline, setPagina, ADMIN_EMAIL,
 } from './firebase.js';
 import { LANGUAGES, LEVELS, HUMORES, levelIndex, idade, flagImg } from './curriculum.js';
-import { createBat, followCursor, moodFromAnger, setStorm } from './bat.js';
+import { createBat, followCursor, moodFromAnger, setStorm, strike } from './bat.js';
 import { speakSegments, stopSpeaking, Recorder, blobToBase64, splitText, SpeechListener, geminiOn, geminiMotivo } from './voice.js';
 import { status as voiceStatus, prefetch as prefetchVoice } from './piper-voice.js';
 import { mountProfileFields } from './profile-form.js';
@@ -482,6 +482,30 @@ function recarregaEm(seg) {
   const t = setInterval(() => { n--; b.textContent = String(Math.max(0, n)); if (n <= 0) { clearInterval(t); vai(); } }, 1000);
 }
 
+// Pegadinha de duplo sentido: tela preta, tempestade de raios e morcego pistolaço enquanto ele esbraveja.
+let furiaTimer = null;
+function furia() {
+  if (state.profile.humor < 3) return; // humores calmos só debocham
+  clearInterval(furiaTimer);
+  document.body.classList.add('furia');
+  setStorm(true, 1);
+  classBat?.setMood('furioso');
+  setHeadline('TÁ ME TIRANDO?!', 'bad');
+  [0, 180, 420].forEach((ms) => setTimeout(() => strike(1), ms));
+  let quieto = 0;
+  furiaTimer = setInterval(() => {
+    if (Math.random() < 0.45) strike(1);
+    quieto = document.body.classList.contains('speaking') ? 0 : quieto + 400;
+    if (quieto >= 2400) {
+      clearInterval(furiaTimer);
+      document.body.classList.remove('furia');
+      const p = prog(state.lang);
+      applyMood(p.raiva || 0, 'irritado');
+      setHeadline(call.tip, 'tip');
+    }
+  }, 400);
+}
+
 // O que mostrar na tela quando a voz começar (ou na hora, se não houver voz).
 let paraMostrar = [];
 let mostrarTimer = null;
@@ -884,6 +908,7 @@ async function send(message) {
     quandoFalar(() => {
       renderBot(data);
       if (!entrevista) headlineFor(data);
+      if (data.pegadinha) furia();
       const alvoEl = $('#pc-alvo');
       if (alvoEl.classList.contains('karaoke')) { alvoEl.classList.remove('karaoke'); alvoEl.textContent = alvoEl.dataset.text || ''; }
     });

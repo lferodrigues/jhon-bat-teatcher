@@ -649,3 +649,17 @@ body.thinking .bat-halo::before {
 .recarrega-card .btn { width: 100%; }
 .recarrega-card small { display: block; margin-top: 12px; opacity: .75; }
 @keyframes recarregaBat { 50% { transform: translateY(-6px) rotate(-6deg); } }
+
+/* Pegadinha: tela preta e tempestade enquanto o professor esbraveja */
+body.furia::after { content: ''; position: fixed; inset: 0; background: #000; z-index: 0; pointer-events: none; animation: furiaIn .25s ease-out; }
+body.furia .call::before { opacity: 0 !important; }
+body.furia, body.furia .call { background: #000 !important; }
+body.furia .storm .darken { background: rgba(0, 0, 0, .2); }
+body.furia .storm .clouds, body.furia .storm .rain { opacity: .25; }
+body.furia .bat-halo { filter: drop-shadow(0 0 22px rgba(239, 68, 68, .75)); animation: furiaTreme .12s linear infinite; }
+body.furia #headline { color: #ef4444; }
+@keyframes furiaIn { from { opacity: 0; } }
+@keyframes furiaTreme { 0% { transform: translate(0, 0); } 25% { transform: translate(-2px, 1px); } 50% { transform: translate(2px, -1px); } 75% { transform: translate(-1px, -2px); } 100% { transform: translate(1px, 2px); } }
+@media (prefers-reduced-motion: reduce) { body.furia .bat-halo { animation: none; } }
+/* Morcego furioso falando: treme de raiva */
+body.speaking .bat.mood-furioso { animation: furiaTreme .1s linear infinite; }
