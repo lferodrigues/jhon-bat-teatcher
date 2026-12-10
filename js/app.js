@@ -556,8 +556,16 @@ function startWebSpeech(auto) {
         }
         setStatus(respostaLivre() ? 'Ouvindo... pode continuar, toque no ■ quando terminar' : 'Ouvindo você... 👂');
       },
-      onFinal: (t) => { call.listening = false; setMicState('wait'); send(t); },
-      onNoSpeech: () => { state.perguntando = false; $('#btn-pergunta').classList.remove('on'); call.listening = false; setMicState('closed'); setStatus('Toque no 🎤 quando quiser falar'); },
+      onFinal: (t, conf) => {
+        call.listening = false;
+        // Pistola: reconheceu lixo (confiança baixa e nada a ver com a frase do cartão) = "tá com ovo na boca?"
+        if (pistola() && !state.perguntando && conf > 0 && conf < 0.35 && (!phrase || aoVivo(t, phrase) < 0.3) && naoEntendi()) return;
+        setMicState('wait'); send(t);
+      },
+      onNoSpeech: (info) => {
+        call.listening = false;
+        if (info?.falou && pistola() && naoEntendi()) return; // falou, mas o navegador não entendeu nada
+        state.perguntando = false; $('#btn-pergunta').classList.remove('on'); call.listening = false; setMicState('closed'); setStatus('Toque no 🎤 quando quiser falar'); },
       onError: (err) => {
         call.listening = false;
         console.warn('Reconhecimento do navegador falhou:', err);
@@ -601,6 +609,44 @@ async function startListening(auto = false) {
     if (!auto) toast('Não consegui acessar o microfone. Verifique a permissão do navegador.');
     setStatus('Toque no 🎤 para falar ou use o 💬');
   }
+}
+
+// ---------- "Tá com ovo na boca?" ----------
+// No pistola (18+), quando o aluno fala e o reconhecimento não entende nada, o professor esculacha e pede de novo.
+const OVO = [
+  'Tá com ovo na boca, seu filho da puta? Fala direito!',
+  'Tá com ovo na boca, porra? Não entendi merda nenhuma!',
+  'Que porra foi essa? Tira o ovo da boca e fala de novo, caralho!',
+  'Engoliu o microfone, desgraçado? Repete essa merda!',
+  'Tá falando com a boca cheia de quê, seu arrombado? Fala direito!',
+  'Não entendi porra nenhuma! Tira essa batata quente da boca, filho da puta!',
+  'Caralho, tá mastigando o quê? Abre essa boca e fala, porra!',
+  'Fala direito, cacete! Parece que tá com um ovo cozido entalado!',
+  'Que grunhido foi esse, seu animal? Repete, porra!',
+  'Puta que pariu, ninguém entende essa merda! Fala de novo, desgraça!',
+  'Tá falando pra dentro, seu bosta? Solta essa voz, caralho!',
+  'Isso foi um arroto ou uma frase, filho da puta? De novo!',
+];
+const MARY_OVO = (t) => t.replace('seu filho da puta', 'sua filha da puta').replace('seu arrombado', 'sua arrombada').replace('seu animal', 'sua anta').replace('seu bosta', 'sua bosta').replace(/desgraçado/, 'desgraçada').replace(/, filho da puta/, ', filha da puta');
+const ovoUsados = [];
+function pistola() {
+  return Number(state.profile.humor) === 5 && idade(state.profile.nascimento) >= 18 && ['aula', 'teste', 'entrevista'].includes(state.mode);
+}
+/** Fala um esculacho de "não entendi" e reabre o mic. Duas vezes seguidas no máximo (aluno ausente não vira loop). */
+function naoEntendi() {
+  if ((state.ovoSeguidos || 0) >= 2 || state.busy) return false;
+  state.ovoSeguidos = (state.ovoSeguidos || 0) + 1;
+  const livres = OVO.filter((t) => !ovoUsados.includes(t));
+  const t = livres[Math.floor(Math.random() * livres.length)];
+  ovoUsados.push(t); if (ovoUsados.length > 6) ovoUsados.shift();
+  const texto = state.profile.persona === 'mary' ? MARY_OVO(t) : t;
+  aoVivo('');
+  state.perguntando = false; $('#btn-pergunta').classList.remove('on');
+  classBat?.setMood('irritado');
+  setHeadline('QUÊ?! 🥚', 'bad', 2200);
+  addBubble('bot voice', `<div class="voice-row"><span class="voice-label">${esc(teacherName())} falou</span></div><div class="voice-text ${state.showText ? '' : 'hidden'}">${esc(texto)}</div>`);
+  speak([{ idioma: 'pt', texto }]);
+  return true;
 }
 
 async function speak(falas, slow = false) {
@@ -856,6 +902,7 @@ async function send(message) {
   state.busy = true;
   setComposer(false);
   const isSystem = message.startsWith('__');
+  if (!isSystem) state.ovoSeguidos = 0;
   const pergunta = !isSystem && !!state.perguntando;
   state.perguntando = false;
   $('#btn-pergunta')?.classList.remove('on');
@@ -1069,6 +1116,7 @@ async function finishListening() {
     hint.remove();
     if (!r.ok) throw new Error(data.error || 'Falha na transcrição.');
     state.busy = false;
+    if (!data.text && pistola() && naoEntendi()) return;
     if (!data.text) { setMicState('closed'); setStatus('Não ouvi nada. Toque no 🎤 e fale mais perto.'); return; }
     send(data.text);
   } catch (err) {
