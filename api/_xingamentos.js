@@ -18,6 +18,9 @@ export const PALAVROES = [
   'enfia essa pronúncia no cu', 'cagou na frase inteira', 'puta que te pariu', 'otário do caralho', 'babaca do cacete',
   'corno', 'corno manso do inglês', 'desgraça de aluno', 'caralho de burrice', 'porra de pronúncia', 'merda de frase cagada',
   'vai se foder com essa pronúncia', 'que porra de sotaque é esse', 'puta que pariu, que desgraça', 'tomar no cu, hein',
+  'buceta', 'que buceta é essa', 'tá achando que eu sou puta?', 'pau no seu cu', 'cu arrombado',
+  'piroca', 'rola', 'pica', 'caralho de pau', 'enfia essa frase no cu', 'xoxota de frase', 'chupa essa', 'porra de buceta',
+  'filho de uma puta arrombada', 'cuzão de merda', 'cara de cu', 'boca de cu', 'bunda suja', 'vai pra casa do caralho',
   'cu de mãe joana', 'fodido e mal pago', 'saco de merda', 'cabeça de pica', 'bunda mole', 'caralho a quatro',
   'puta merda de aluno', 'escroto do caralho', 'mijou fora do penico', 'cagou e andou pra aula', 'lixo de pronúncia',
 ];
