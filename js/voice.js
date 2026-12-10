@@ -562,8 +562,10 @@ export class SpeechListener {
     let sessao = '';
     let lastInterim = '';
     let timer = null;
+    let falou = false; // o navegador detectou voz (para separar silêncio de fala embolada)
+    let conf = 1; // menor confiança entre as frases fechadas (0 = navegador não informa)
     const t0 = Date.now();
-    const finish = (fn, arg) => { if (done) return; done = true; clearTimeout(timer); this.rec = null; fn?.(arg); };
+    const finish = (fn, arg, extra) => { if (done) return; done = true; clearTimeout(timer); this.rec = null; fn?.(arg, extra); };
     const total = () => `${acumulado} ${sessao}`.replace(/\s+/g, ' ').trim();
     const encerra = () => { parou = true; try { this.rec?.stop(); } catch { /* já parou */ } };
     const armaPausa = () => { clearTimeout(timer); timer = setTimeout(encerra, pausaMs); };
@@ -576,6 +578,7 @@ export class SpeechListener {
       rec.interimResults = true;
       rec.continuous = longo;
       rec.maxAlternatives = 1;
+      rec.onspeechstart = () => { falou = true; };
       rec.onresult = (e) => {
         // Junta os resultados da sessão inteira (alguns Androids repetem o texto acumulado: não duplica).
         const finais = [];
@@ -584,6 +587,7 @@ export class SpeechListener {
           const r = e.results[i];
           const t = r[0].transcript.trim();
           if (!r.isFinal) { interim += ' ' + t; continue; }
+          if (r[0].confidence > 0) conf = Math.min(conf, r[0].confidence);
           const ult = finais[finais.length - 1];
           if (ult && t.toLowerCase().startsWith(ult.toLowerCase())) finais[finais.length - 1] = t; else finais.push(t);
         }
@@ -592,14 +596,14 @@ export class SpeechListener {
         onInterim?.(lastInterim);
         if (!longo) {
           // Frase fechada pelo navegador: entrega já, sem esperar o "fim" do reconhecimento (ganha uns 300–800 ms).
-          if (sessao && !interim.trim()) { finish(onFinal, sessao); try { rec.stop(); } catch { /* já parou */ } }
+          if (sessao && !interim.trim()) { finish(onFinal, sessao, conf); try { rec.stop(); } catch { /* já parou */ } }
           return;
         }
         armaPausa();
       };
       rec.onerror = (e) => {
         if (longo && (e.error === 'no-speech' || e.error === 'network') && total() && !parou) return; // o onend decide
-        if (e.error === 'no-speech' || e.error === 'aborted') return finish(onNoSpeech);
+        if (e.error === 'no-speech' || e.error === 'aborted') return finish(onNoSpeech, { falou: falou && e.error !== 'aborted' });
         finish(onError, e.error);
       };
       rec.onend = () => {
@@ -610,7 +614,7 @@ export class SpeechListener {
           try { abre(); return; } catch { /* não deu para reabrir: entrega o que tem */ }
         }
         const text = (total() || lastInterim).trim();
-        if (text) finish(onFinal, text); else finish(onNoSpeech);
+        if (text) finish(onFinal, text, conf); else finish(onNoSpeech, { falou });
       };
       rec.start();
     };
